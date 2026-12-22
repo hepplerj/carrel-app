@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Entities · Carrel{% endblock %}
+{% block main %}
+<h1>Entities</h1>
+<p class="meta">Merge spellings of the same name on <a href="{{ url_for('carrel.duplicates_page', kind=kind if kind in ('person', 'organization', 'place') else None) }}">Duplicates</a>.</p>
+{% macro pager() %}{% if total > page_size %}
+<nav class="pager">
+  {% if page > 1 %}<a href="{{ url_for('carrel.entities_page', page=page - 1, **query) }}">← Previous</a>{% endif %}
+  <span class="meta">Page {{ page }} of {{ (total + page_size - 1) // page_size }}</span>
+  {% if page * page_size < total %}<a href="{{ url_for('carrel.entities_page', page=page + 1, **query) }}">Next →</a>{% endif %}
+</nav>
+{% endif %}{% endmacro %}
+<nav class="row"><a href="{{ url_for('carrel.entities_page', q=q) }}" class="{{ 'active' if not kind }}">All</a>{% for k in kinds %} <a href="{{ url_for('carrel.entities_page', kind=k, q=q) }}" class="{{ 'active' if kind == k }}">{{ k }}</a>{% endfor %}</nav>
+
+<form class="filters" method="get" action="{{ url_for('carrel.entities_page') }}">
+  {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+  <input type="search" name="q" value="{{ q }}" placeholder="Find a name or alias" aria-label="Find a name or alias">
+  <select name="sort" aria-label="Sort"><option value="items">Most items first</option><option value="name" {{ "selected" if sort == "name" }}>A–Z</option></select>
+  <button>Find</button>
+  <span class="count">{{ total }} {{ kind or "entitie" }}s</span>{{ pager() }}
+</form>
+<table class="entities">
+  <thead><tr><th>Kind</th><th>Name</th><th>Items</th><th></th></tr></thead>
+  {% for e in rows %}
+  <tr>
+    <td>{{ e.kind }}</td>
+    <td><a href="/?entity={{ e.id }}">{{ e.name }}</a>
+      {% set aliases = e.aliases|fromjson %}{% if aliases %}<div class="meta">also: {{ aliases|join(", ") }}</div>{% endif %}</td>
+    <td class="num">{{ e["items"] }}</td>
+    <td>
+      <form method="post" action="{{ url_for('carrel.merge_entity', entity_id=e.id) }}" class="inline">
+        <input name="target" list="names-{{ e.kind }}" placeholder="Merge into…" required aria-label="Merge {{ e.name }} into"><button>Merge</button>
+      </form>
+      <form method="post" action="{{ url_for('carrel.rename_entity', entity_id=e.id) }}" class="inline">
+        <input name="name" value="{{ e.name }}" required aria-label="Rename {{ e.name }}"><button>Rename</button>
+      </form>
+      <form method="post" action="{{ url_for('carrel.delete_entity', entity_id=e.id) }}" class="inline"
+            onsubmit='return confirm("Delete " + {{ e.name|tojson }} + " and unlink it from its items?")'>
+        <button class="outline">Delete</button>
+      </form>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{{ pager() }}
+{% for k, ns in names.items() %}<datalist id="names-{{ k }}">{% for n in ns %}<option value="{{ n }}">{% endfor %}</datalist>{% endfor %}
+{% endblock %}

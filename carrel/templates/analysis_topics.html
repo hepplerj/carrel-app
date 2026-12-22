@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Topics · Carrel{% endblock %}
+{% macro label(t, n=4) %}{% if names.get(t.id) %}<strong>{{ names[t.id] }}</strong> <span class="meta">{{ t.words[:n]|join(" · ") }}</span>{% else %}{{ t.words[:n]|join(" · ") }}{% endif %}{% endmacro %}
+{% macro pct(v) %}{{ "<1" if v < 0.005 else "%.0f"|format(v * 100) }}{% endmacro %}
+{% block main %}
+<h1>Topics <span class="badge">prototype</span></h1>
+{% if not run %}
+<p>No topic run yet. Run <code>just topics</code> (about a minute), then reload.</p>
+{% else %}
+{% set named = run.levels[level]|selectattr("id", "in", names)|list|length %}
+<p class="meta">Run {{ run.id }}, {{ run.created_at[:10] }}: LDA (seed {{ run.settings.seed }}) on {{ "{:,}".format(run.passages) }} passages
+  of about {{ run.settings.chunk_words }} words from {{ "{:,}".format(run.documents) }} documents, leaving out letter
+  boilerplate and Carrel's markup{% if run.settings.people == 'kept' %}; people's names stay in{% else %} and people's names{% endif %}. Topics shift with the seed and as more is transcribed. <a href="{{ url_for('carrel.topics_export') }}">JSON</a></p>
+{% if view == "topic" %}
+{% set t = one.topic %}
+<section class="one-topic">
+  <p class="meta crumbs"><a href="{{ url_for('carrel.topics_page') }}">All topics</a> › {% for c in one.chain[:-1] %}<a href="{{ url_for('carrel.topics_page', view='topic', id=c.id) }}">{{ label(c, 3) }}</a> › {% endfor %}{{ one.scale }}-topic level</p>
+  <form method="post" action="{{ url_for('carrel.topic_name', run_id=run.id, topic_id=t.id) }}" class="topic-name">
+    <input name="name" value="{{ names.get(t.id, '') }}" placeholder="Name it once you've read the passages" aria-label="Your name for this topic">
+    <button class="outline">Save</button>
+  </form>
+  <p class="topic-words-big">{{ t.words[:6]|join(" · ") }}</p>
+  <p class="meta">{{ pct(t.share) }}% of passages{% if one.peak %} · peaks {{ one.peak }}{% endif %} · names belong to run {{ run.id }}</p>
+</section>
+<div class="one-grid">
+  <section>
+    <h3>Representative passages</h3>
+    {% if not one.has_passages %}
+    <p class="meta">This run predates stored passages; run <code>just topics</code> again to read them here. Its top documents:</p>
+    <ol class="topic-docs">{% for d in t.top_items %}<li><a href="/items/{{ d.id }}">{{ titles.get(d.id, "Item " ~ d.id) }}</a> <span class="meta num">{{ "%.2f"|format(d.weight) }}</span></li>{% endfor %}</ol>
+    {% else %}
+    <p class="meta">Passages, not whole documents, by weight; at most two from one document and two from one creator, so one collection can't fill the list. The topic's words are marked.</p>
+    {% for p in one.passages %}
+    <article class="passage">
+      <header><a href="/items/{{ p.item }}">{{ p.title }}</a> <span class="meta">{{ p.date or "no date" }}{% if p.creator %} · {{ p.creator }}{% endif %}{% if p.collection %} · {{ p.collection }}{% endif %}</span>
+        <span class="meta num">weight {{ "%.2f"|format(p.weight) }}</span></header>
+      <div class="passage-text">{{ p.text }}</div>
+    </article>
+    {% endfor %}
+    {% endif %}
+  </section>
+  <aside>
+    {% if t.near %}
+    <h3>Where it sits</h3>
+    <p class="meta">Similarity to each coarser topic</p>
+    <table class="bars">{% for n in t.near %}<tr><td><a href="{{ url_for('carrel.topics_page', view='topic', id=n.id) }}">{{ label(by_id[n.id], 3) }}</a></td>
+      <td><span class="bar" style="--w: {{ (n.sim * 100)|round(1) }}%"></span></td><td class="num meta">{{ "%.2f"|format(n.sim) }}</td></tr>{% endfor %}</table>
+    {% endif %}
+    {% if one.children %}
+    <p class="meta">Finer topics that resemble it most</p>
+    <ul class="plain">{% for c in one.children %}<li><a href="{{ url_for('carrel.topics_page', view='topic', id=c.id) }}">{{ label(c) }}</a> <span class="meta num">{{ pct(c.share) }}%</span></li>{% endfor %}</ul>
+    {% endif %}
+    <h3>When</h3>
+    <p class="meta">Share of each five-year bin's passages; hatched where the bin is thin</p>
+    <div class="heat one-heat" style="--cols: {{ one.bins|length }}">
+      {% for c in one.cells %}{% set b = one.bins[loop.index0] %}<div class="heat-cell {{ 'thin' if b.thin or c is none }}"
+        {% if c is not none and not b.thin %}style="--v: {{ (c / one.top_cell * 100)|round(1) if one.top_cell else 0 }}%"{% endif %}
+        title="{{ b.label }}: {{ pct(c or 0) }}% of {{ '{:,}'.format(b.passages) }} passages"></div>{% endfor %}
+    </div>
+    <p class="meta num one-heat-ends"><span>{{ one.bins[0].start }}</span><span>{{ one.bins[-1].end }}</span></p>
+    {% if t.collections %}
+    <h3>Whose papers</h3>
+    <table class="bars">{% for c in t.collections %}<tr><td>{{ c.name }}</td><td><span class="bar" style="--w: {{ (c.share * 100)|round(1) }}%"></span></td><td class="num meta">{{ pct(c.share) }}%</td></tr>{% endfor %}</table>
+    <p class="meta">If one collection carries most of a topic, it may be tracking an archive rather than a discourse.</p>
+    {% endif %}
+    <h3>Words</h3>
+    <table class="bars">{% for w in t.words %}{% set ww = t.word_weights[loop.index0] if t.word_weights else none %}<tr><td>{{ w }}</td>
+      {% if ww is not none %}<td><span class="bar" style="--w: {{ (ww / t.word_weights[0] * 100)|round(1) }}%"></span></td><td class="num meta">{{ "%.3f"|format(ww) }}</td>{% endif %}</tr>{% endfor %}</table>
+  </aside>
+</div>
+{% else %}
+<nav class="scale-switch" aria-label="Number of topics">{% for lvl in run.levels %}
+  <a href="{{ url_for('carrel.topics_page', level=loop.index0) }}" {{ 'aria-current=page' if loop.index0 == level }}>{{ lvl|length }} topics</a>{% endfor %}
+</nav>
+<p class="topics-progress"><strong>{{ named }} of {{ run.levels[level]|length }} named.</strong> <span class="meta">Open a topic, read its passages, then name it or set it aside.</span></p>
+<p class="meta">Each run fits three separate models to every passage, with {{ run.levels[:-1]|map("length")|join(", ") }} and {{ run.levels[-1]|length }} topics:
+  the same archive cut coarser or finer, nothing left out. These are all {{ run.levels[level]|length }} topics of the {{ run.levels[level]|length }}-topic model;
+  their shares add up to 100%.{% if level %} Each sits under the broad topic ({{ run.levels[0]|length }}-topic model) it most resembles.{% endif %}
+  A cell is the topic's share of that five-year bin's passages, on one colour scale for every row, so the archive's own shape (the strip on top)
+  isn't counted twice: a strong 1980–84 cell means the topic grew, not that the box got fuller. Bins with under {{ thin }} passages are hatched,
+  never read as a finding. Rows sort by their peak; <em>flat</em> rows (no bin at {{ flat }}× their overall share) have no moment of their own
+  and are often letter prose. <em>Whose papers</em> is the collection carrying most of the topic, marked when it's over half,
+  since then the topic may be tracking one archive rather than a conversation.</p>
+<div class="heat" style="--cols: {{ time.bins|length }}">
+  <div class="heat-label meta">Passages per bin<br>peak {{ "{:,}".format(time.peak_passages) }}</div>
+  {% for b in time.bins %}<div class="heat-vol {{ 'thin' if b.thin }}" title="{{ b.label }}: {{ '{:,}'.format(b.passages) }} passages"><span style="height: {{ (b.passages / time.peak_passages * 100)|round(1) }}%"></span></div>{% endfor %}
+  <div class="meta heat-end">peak · overall</div>
+  <div class="meta heat-papers">whose papers</div>
+  <div></div>
+  {% for b in time.bins %}<div class="heat-year meta num">{{ b.label if loop.index0 % 2 == 0 else "" }}</div>{% endfor %}
+  <div></div><div></div>
+  {% for g in time.groups %}
+  {% if level %}<div class="heat-trunk"><strong>{{ label(g.trunk) }}</strong> <span class="meta">{{ pct(g.trunk.share) }}% · broad topic</span></div>{% endif %}
+  {% for r in g.rows %}
+  <a class="heat-label {{ 'flat' if r.flat }}" href="{{ url_for('carrel.topics_page', view='topic', id=r.topic.id) }}">{{ label(r.topic) }}</a>
+  {% for c in r.cells %}{% set b = time.bins[loop.index0] %}<div class="heat-cell {{ 'thin' if b.thin or c is none }}"
+    {% if c is not none and not b.thin %}style="--v: {{ (c / time.top * 100)|round(1) if time.top else 0 }}%"{% endif %}
+    title="{{ r.topic.words[:4]|join(' · ') }}, {{ b.label }}: {{ pct(c or 0) }}% of {{ '{:,}'.format(b.passages) }} passages"></div>{% endfor %}
+  <div class="heat-end meta num">{{ "flat" if r.flat else r.peak }} · {{ pct(r.topic.share) }}%</div>
+  {% set top = (r.topic.collections or [none])[0] %}
+  <div class="heat-papers {{ 'one-archive' if top and top.share > 0.5 }}" {% if top %}title="{{ pct(top.share) }}% of the topic's weight"{% endif %}>{% if top %}<span class="num">{{ pct(top.share) }}%</span> {{ top.name }}{% endif %}</div>
+  {% endfor %}
+  {% endfor %}
+</div>
+<p class="meta heat-key"><span>0%</span><span class="heat-ramp"></span><span>{{ pct(time.top) }}% of the bin's passages</span></p>
+{% endif %}
+{% endif %}
+{% endblock %}

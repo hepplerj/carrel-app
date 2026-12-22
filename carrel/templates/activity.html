@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% from "_model.html" import model_select %}
+{% block title %}Transcription · Carrel{% endblock %}
+{% block main %}
+{% set running = active|selectattr("status", "equalto", "running")|first %}
+<div class="page-head">
+  <div>
+    <h1>Transcription</h1>
+  </div>
+{# Every 5s the page is fetched again and these parts swapped in; Failed is left alone so an open list and a picked model stay. #}
+<div hidden hx-get="{{ url_for('carrel.activity') }}" hx-trigger="every 5s" hx-swap="none"
+     hx-select-oob="#paused-banner,#queue-controls,#spend,#state,#model-cards,#queue-head,#queue-table,#finished"></div>
+<div class="row" id="queue-controls">
+<p class="run-line">{% if paused %}<span class="run-dot paused"></span>Paused{% elif running %}<span class="run-dot"></span>Running · <a href="/items/{{ running.item_id }}">#{{ running.item_id }} {{ display_title(running) }}</a>{% if running.model %} · <span class="num">{{ running.model }}</span>{% endif %}{% else %}<span class="run-dot idle"></span>Idle{% endif %}</p>
+{% if paused %}
+<form method="post" action="{{ url_for('carrel.resume') }}"><button>Resume the queue</button></form>
+{% elif active %}
+<form method="post" action="{{ url_for('carrel.pause') }}"><button class="outline secondary" title="The item in progress finishes; nothing new starts until you resume">Pause queue</button></form>
+{% endif %}
+{% set waiting = active|selectattr("status", "equalto", "queued")|list|length %}
+{% if waiting %}
+<form method="post" action="{{ url_for('carrel.clear_queue') }}" onsubmit="return confirm('Remove {{ waiting }} queued job{{ "s" if waiting != 1 }}? They can be queued again later.')"><button class="outline secondary">Clear the queue ({{ waiting }})</button></form>
+{% endif %}
+</div>
+</div>
+
+<article class="state-card">
+<div id="state">
+{% if states %}
+{% set total = states|sum(attribute=1) %}
+{# Every segment opens its own items in the Library, by badge, so the numbers match. #}
+<h2>Where {{ "{:,}".format(total) }} items stand <span class="meta">click any segment to open those items in the Library</span></h2>
+<div class="state-bar" role="img" aria-label="{% for s, n in states %}{{ s }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}">
+  {% for s, n in states %}<a class="{{ s|replace(' ', '-') }}" style="flex-grow: {{ n }}" title="{{ s }}: {{ "{:,}".format(n) }} ({{ "%.1f"|format(n / total * 100) }}%)" href="/?badge={{ s|urlencode }}"></a>{% endfor %}
+</div>
+<ul class="state-legend">
+  {% for s, n in states %}
+  <li><span class="state-swatch {{ s|replace(' ', '-') }}"></span><a href="/?badge={{ s|urlencode }}">{{ s }}</a> <span class="num">{{ "{:,}".format(n) }}</span></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if failed_ids %}
+{% set recitation = failure_kinds.get("recitation", 0) %}
+<div class="failure-banner">
+  <strong>{{ "{:,}".format(failed_ids|length) }} item{{ "s" if failed_ids|length != 1 }} failed</strong>
+  <span class="meta">{% for kind, label in kind_labels.items() if failure_kinds.get(kind) %}<span class="num">{{ failure_kinds[kind] }}</span> {{ label }}{{ " · " if not loop.last }}{% endfor %}</span>
+  <span class="spacer"></span>
+  <a role="button" class="outline secondary" href="/?status=failed">Review failures</a>
+  <form hx-post="{{ url_for('carrel.transcribe_review') }}" hx-target="#review-slot">
+    {% for i in failed_ids %}<input type="hidden" name="item_id" value="{{ i }}">{% endfor %}
+    {# Recitation blocks mostly clear with Claude; Gemini usually refuses them again. #}
+    <input type="hidden" name="model" value="{{ 'claude-sonnet-5-5' if recitation * 2 >= failed_ids|length else '' }}">
+    <button>Retry {{ "{:,}".format(failed_ids|length) }}{% if recitation * 2 >= failed_ids|length %} with Claude{% endif %}…</button>
+  </form>
+</div>
+{% endif %}
+</div>
+<div id="review-slot"></div>
+</article>
+
+<div class="activity-cols">
+<section>
+<article class="spend-card">
+<div id="spend" class="spend-head"><h2>Spend by model</h2>
+  <span class="meta">this session <strong class="num">${{ "%.4f"|format(session_cost) }}</strong></span>
+  <span class="meta">all time <strong class="num">${{ "%.2f"|format(total_cost) }}</strong></span></div>
+<div id="model-cards">
+{% if by_model %}
+{% set pages = by_model|sum(attribute="pages") %}
+<table class="spend">
+  <thead><tr><th>Model</th><th>Pages</th><th>Tokens / page</th><th>¢ / page</th><th>Cost</th><th>Unpriced</th></tr></thead>
+  <tbody>
+  {% for m in by_model %}
+  <tr><td class="num">{{ m.model }}</td><td class="num">{{ "{:,}".format(m.pages) }}</td><td class="num">{{ "{:,.0f}".format(m.tokens / m.pages) }}</td>
+    <td class="num">{% if m.cost is not none %}{{ "%.2f"|format(m.cost / m.pages * 100) }}{% else %}–{% endif %}</td>
+    <td class="num">{% if m.cost is not none %}${{ "%.2f"|format(m.cost) }}{% else %}unknown{% endif %}</td>
+    <td class="num {{ 'warn' if m.unpriced }}">{{ m.unpriced or "–" }}</td></tr>
+  {% endfor %}
+  {% if unattributed >= 0.005 %}
+  <tr class="unattributed" title="Mostly pages paid for in jobs that later failed, and pages a model declined"><td>not attributed to a model</td><td></td><td></td><td></td><td class="num warn">${{ "%.2f"|format(unattributed) }}</td><td></td></tr>
+  {% endif %}
+  </tbody>
+  <tfoot><tr><th>Total</th><th class="num">{{ "{:,}".format(pages) }}</th><th></th><th class="num">{{ "%.2f"|format(total_cost / pages * 100) if pages else "–" }}</th><th class="num">${{ "%.2f"|format(total_cost) }}</th><th class="num">{{ by_model|sum(attribute="unpriced") or "–" }}</th></tr></tfoot>
+</table>
+<p class="meta">A run's cost is split evenly over its pages.{% if unattributed >= 0.005 %} “Not attributed” is mostly pages paid for in jobs that later failed, and pages a model declined (an outcome, not a model).{% endif %}</p>
+{% endif %}
+{% if embeddings.tokens %}
+<p class="meta">Embeddings for the MCP's similar (<code>just leads</code>, not in the totals): {{ embeddings.runs }} run{{ "s" if embeddings.runs != 1 }}{% if embeddings.backfilled %} + earlier{% endif %}, ≈{{ "{:,.0f}".format(embeddings.tokens) }} tokens, ≈${{ "%.2f"|format(embeddings.cost) }}, last {{ (embeddings.last or "–")[:10] }}.</p>
+{% endif %}
+</div>
+</article>
+<h2 id="queue-head">Queue{% if active %} ({{ active|length }}){% endif %}</h2>
+<div class="queue-scroll">
+<table id="queue-table">
+  {% for j in active %}
+  <tr><td>{{ j.status }}</td><td><a href="/items/{{ j.item_id }}">{{ display_title(j) }}</a></td><td class="meta num">{{ j.created_at }}</td></tr>
+  {% else %}<tr><td class="meta">Nothing queued.</td></tr>{% endfor %}
+</table>
+</div>
+<h2>Recently finished</h2>
+<table id="finished">
+  {% for j in done %}
+  <tr><td><a href="/items/{{ j.item_id }}">{{ display_title(j) }}</a>{% if j.error %} <span class="meta">· {{ j.error }}</span>{% endif %}</td><td class="meta num">{{ j.finished_at }}</td><td class="num">${{ "%.4f"|format(j.cost) }}</td></tr>
+  {% endfor %}
+</table>
+
+{% if failed %}
+<details class="failed" id="failed">
+  <summary><h2>Failed ({{ failed|length }}{{ "+" if failed|length >= 100 }})</h2></summary>
+  <table>
+    {% for j in failed %}
+    <tr><td><a href="/items/{{ j.item_id }}">{{ display_title(j) }}</a></td><td class="error">{{ j.error|friendly_error }}</td>
+      <td><form method="post" action="{{ url_for('carrel.retry_job', job_id=j.id) }}" class="row"><button>Retry</button>{{ model_select(selected="claude-sonnet-5-5" if "RECITATION" in j.error else None) }}</form></td></tr>
+    {% endfor %}
+  </table>
+</details>
+{% else %}
+<h2>Failed</h2>
+<p class="meta">No failures.</p>
+{% endif %}
+</section>
+<section class="activity-log">
+<div class="log-head"><h2>Activity</h2>
+  <label><input type="checkbox" onchange="document.querySelector('.console').classList.toggle('only-warn', this.checked)"> Warnings only</label></div>
+<pre class="console" aria-label="Transcription log" hx-get="{{ url_for('carrel.console') }}" hx-trigger="every 3s" hx-swap="innerHTML">{% include "_console.html" %}</pre>
+</section>
+</div>
+{% endblock %}

@@ -1,0 +1,441 @@
+{% extends "base.html" %}
+{% block title %}{{ display_title(item) }} · Carrel{% endblock %}
+{% block main %}
+{% from "_item_parts.html" import item_title, item_line, metadata_actions, tx_actions, paragraph_links with context %}
+<script>try { if (localStorage.itemStacked) document.documentElement.classList.add("stacked"); } catch {}</script>
+<div class="item">
+  {% include "_viewer.html" %}
+
+  <div class="focus-bar">
+    <button type="button" class="outline focus-off" title="Shortcut: ⌥F">Leave focus ⌥F</button>
+    <button type="button" id="focus-notes" title="Shortcut: ⌥N">Notes ⌥N</button>
+  </div>
+  <section class="panel" id="panel">
+    <nav class="focus-jump meta">
+      <a href="#notes-section">Notes</a> <a href="#text-section">Transcription</a> <a href="#tags">Tags</a>
+      <span class="spacer-left"><a href="#" onclick="document.documentElement.classList.remove('drawer'); return false"><kbd>⌥N</kbd> or <kbd>Esc</kbd> close</a> · <a href="#" class="focus-off"><kbd>⌥F</kbd> leave focus</a></span>
+    </nav>
+    {% if position %}
+    <nav class="neighbors meta">
+      {% if prev_id %}<a data-key="k" href="{{ url_for('carrel.item_page', item_id=prev_id, **filter_query) }}">← Previous</a>{% endif %}
+      <span>{{ position }} of {{ total }} in this list</span>
+      {% if next_id %}<a data-key="j" href="{{ url_for('carrel.item_page', item_id=next_id, **filter_query) }}">Next →</a>{% endif %}
+      <a class="spacer-left" href="{{ url_for('carrel.review_page', item_id=item.id, **filter_query) }}">Review mode</a>
+    </nav>
+    {% endif %}
+    {{ item_title() }}
+    {{ item_line() }}
+    {% if appended_to %}
+    <p class="meta">Appended to <a href="{{ url_for('carrel.item_page', item_id=appended_to) }}">item {{ appended_to }}</a>,
+      which now has its pages and text. This item steps aside (hidden from the Library) but keeps its history.</p>
+    {% endif %}
+    {% if cut_into %}
+    <p class="meta">Archived: cut into {{ cut_into|length }} article{{ "s" if cut_into|length > 1 }} —
+      {% for a in cut_into %}<a href="{{ url_for('carrel.item_page', item_id=a.id) }}">{{ a.title or "Article %d"|format(a.id) }}</a>{{ ", " if not loop.last }}{% endfor %}</p>
+    {% endif %}
+    <div class="row item-actions">
+      {# Orange marks the one next step: processing a reviewed item. #}
+      <form method="post" action="{{ url_for('carrel.toggle_processed', item_id=item.id) }}">
+        <input type="hidden" name="value" value="{{ 0 if item.processed else 1 }}">
+        <button class="{{ '' if status_row.reviewed and not item.processed else 'outline secondary' }}" {% if item.processed %}title="Click to unmark"{% endif %}>{{ "Processed ✓" if item.processed else "Mark processed" }}</button>
+      </form>
+      <button type="button" class="outline secondary" id="focus-on" title="Shortcut: ⌥F">Focus mode</button>
+      <details class="dropdown more-menu">
+        <summary role="button" class="outline secondary">More</summary>
+        <ul>
+          <li><form method="post" action="{{ url_for('carrel.toggle_no_transcribe', item_id=item.id) }}">
+            <input type="hidden" name="value" value="{{ 0 if item.no_transcribe else 1 }}">
+            <button class="menu-item" {% if busy %}disabled{% endif %}>{{ "Allow transcribing" if item.no_transcribe else "Don't transcribe" }}</button>
+          </form></li>
+          {% if not appended_to and pages %}<li><a href="#append-to" onclick="document.getElementById('append-to').open = true">Append to another item…</a></li>{% endif %}
+          <li><button type="button" class="menu-item" id="stack-toggle">Source on top</button></li>
+          <li><a href="#delete">Delete item…</a></li>
+        </ul>
+      </details>
+    </div>
+    <div class="vault-strip">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 13 5.5 11 15H5L3 5.5Z" fill="currentColor"/><path d="M8 1 9.6 8.5 8 15 6.4 8.5Z" fill="#fff" opacity=".3"/></svg>
+      {% if item.vault_filename %}
+      <code>{{ item.vault_filename }}</code>
+      <span class="spacer"></span>
+      <a href="obsidian://open?path={{ (vault_dir / item.vault_filename)|string|urlencode }}">Open</a>
+      {% else %}
+      <span>Not in the vault yet</span>
+      <span class="spacer"></span>
+      {% endif %}
+      <form method="post" action="{{ url_for('carrel.send_item', item_id=item.id) }}"><button class="link">{{ "Refresh" if item.vault_filename else "Send to vault" }}</button></form>
+    </div>
+    {% if not appended_to and pages %}
+    <details class="append-to" id="append-to">
+      <summary>Append to another item…</summary>
+      <form method="post" action="{{ url_for('carrel.append_item', item_id=item.id) }}" class="row"
+            onsubmit="return confirm('Append this item to the one you chose? Its pages and transcription go after that item\'s; that item keeps its title and details. This one steps aside but keeps its history.')">
+        {% if append_choices %}
+        <select name="target" aria-label="Item to append to">
+          {% for c in append_choices %}<option value="{{ c.id }}">{{ c.publisher }}{{ ", p. " ~ c.page if c.page }}: {{ c.title or "Untitled" }} (#{{ c.id }})</option>{% endfor %}
+        </select>
+        <span class="meta">or</span>
+        {% endif %}
+        <input type="number" name="other" min="1" placeholder="item #" aria-label="Item number to append to" class="item-number">
+        <button {% if busy %}disabled title="Locked while a transcription job runs"{% endif %}>Append</button>
+      </form>
+      <p class="meta">The same paper on the same date is listed first. Both items need a transcription, or neither.</p>
+    </details>
+    {% endif %}
+    {% if item.summary %}<p class="summary">{{ item.summary }}</p>{% endif %}
+
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button type="button" role="tab" data-tab="transcription">Transcription</button>
+      <button type="button" role="tab" data-tab="metadata">Metadata</button>
+      <button type="button" role="tab" data-tab="index">Index <span class="num">{{ item_entities|selectattr('accepted')|list|length }}</span></button>
+      <button type="button" role="tab" data-tab="notes">Notes</button>
+    </nav>
+
+    <div class="tab-panel" data-tab="metadata" role="tabpanel">
+    {% macro field(f, wide=False) %}
+      <label class="{{ 'wide' if wide }}">{{ {"doc_type": "Type"}.get(f, f|capitalize) }} {% if f in gemini_fields %}<span class="gemini">from LLM</span>{% endif %}
+        <input name="{{ f }}" value="{{ item[f] }}"{% if f in field_values %} list="values-{{ f }}" autocomplete="off"{% endif %}></label>
+    {% endmacro %}
+    <form method="post" action="{{ url_for('carrel.save_metadata', item_id=item.id) }}" class="metadata" id="metadata-form" data-autosave="1000" data-refresh="item-title item-line metadata-actions">
+      <h3 class="group">Description</h3>
+      {{ field("title", wide=True) }}{{ field("doc_type") }}{{ field("date") }}{{ field("publisher", wide=True) }}
+      <div class="names-row">  {# several names each, so they get a row of their own #}
+        {% for f in ("creator", "recipient") %}
+        <div class="names-field"><span>{{ f|capitalize }} {% if f in gemini_fields %}<span class="gemini">from LLM</span>{% endif %}</span>
+          <div class="tag-list name-chips">
+            <input type="hidden" name="{{ f }}" value="{{ item[f] }}">
+            {% for n in split_names(item[f]) %}<span class="tag"><span>{{ n }}</span><button type="button" aria-label="Remove {{ n }}" title="Remove">×</button></span>{% endfor %}
+            <span class="tag-add"><input class="chip-add" autocomplete="off" placeholder="Add…" aria-label="Add {{ f }}"></span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      <h3 class="group">Location in archive</h3>
+      {{ field("archive") }}{{ field("collection") }}
+      <div class="wide location-numbers">{{ field("box") }}{{ field("folder") }}{{ field("page") }}</div>
+      {% for f, values in field_values.items() %}<datalist id="values-{{ f }}">{% for v, n in values %}<option value="{{ v }}">{% endfor %}</datalist>{% endfor %}
+      <script type="application/json" id="past-names">{{ past_names|tojson }}</script>
+    </form>
+    {{ metadata_actions() }}
+    </div>
+
+    <div class="tab-panel" data-tab="index" role="tabpanel">
+    <div id="tags" hx-target="this" hx-swap="innerHTML">{% include "_tags.html" %}</div>
+    <div class="tags-kind" id="lists">
+      <h3>Lists</h3>
+      <div class="tag-list">
+        {% for name in item_lists %}
+        <span class="tag"><a href="{{ url_for('carrel.library_page', list=name) }}">{{ name }}</a>
+          <form method="post" action="{{ url_for('carrel.item_list', item_id=item.id, **filter_query) }}">
+            <input type="hidden" name="name" value="{{ name }}"><button name="remove" value="1" aria-label="Remove from {{ name }}">×</button>
+          </form></span>
+        {% endfor %}
+        <form class="tag-add" method="post" action="{{ url_for('carrel.item_list', item_id=item.id, **filter_query) }}">
+          <input name="name" list="item-list-names" placeholder="Add to list…" aria-label="Add to list">
+          <datalist id="item-list-names">{% for l in all_lists %}<option value="{{ l.name }}">{% endfor %}</datalist>
+        </form>
+      </div>
+    </div>
+
+    <details class="fold" hx-get="{{ url_for('carrel.item_see_also', item_id=item.id) }}" hx-trigger="toggle once" hx-target="find .see-also-body">
+      <summary><h2>See also</h2></summary>
+      <div class="see-also-body"><p class="meta" aria-busy="true">Reading your notes…</p></div>
+    </details>
+
+    </div>
+
+    <div class="tab-panel" data-tab="transcription" role="tabpanel">
+
+    {# Saved in place: forms here post with htmx and redraw only this section, the paragraph links and history. #}
+    <div id="text-section" hx-target="this" hx-select="#text-section" hx-swap="outerHTML" hx-select-oob="#paragraph-links,#history,#flashes,#item-line">
+    <h2>Transcription {% if transcription and transcription.reviewed %}<span class="badge reviewed">reviewed</span>{% endif %}</h2>
+    {% if busy %}
+    <p class="meta">Transcription in progress. Editing is locked until it finishes.</p>
+    {% else %}
+    <form method="post" action="{{ url_for('carrel.save_transcription', item_id=item.id) }}" id="transcription-form" data-autosave="20000" data-refresh="item-line tx-actions paragraph-links">
+      <textarea name="text" rows="18" aria-label="Transcription">{{ transcription.text if transcription else "" }}</textarea>
+    </form>
+    {{ tx_actions() }}
+    {% endif %}
+
+    </div>
+
+    {{ paragraph_links() }}
+    </div>
+
+    <div class="tab-panel" data-tab="notes" role="tabpanel">
+    <script src="{{ url_for('static', filename='overtype.min.js') }}"></script>
+    <div id="notes-section" hx-target="this" hx-select="#notes-section" hx-swap="outerHTML" hx-select-oob="#paragraph-links,#history,#flashes">
+    <h2>Notes</h2>
+    <form method="post" action="{{ url_for('carrel.save_notes', item_id=item.id) }}" id="notes-form" data-autosave="20000" data-refresh="paragraph-links">
+      <textarea name="text" rows="12" aria-label="Notes">{{ notes_text or notes_template }}</textarea>
+      <span class="save-cue" data-cue-for="notes-form" role="status"></span>
+    </form>
+    {% if notes_text %}<details><summary>Preview</summary><div class="preview">{{ notes_html|safe }}</div></details>{% endif %}
+    <script>
+      // Notes: Markdown highlighting over a plain textarea. The text saved is exactly what is typed
+      // (no list continuation); without the script the plain textarea stays. Runs again when the section is redrawn.
+      (() => {
+        const old = document.querySelector("textarea[aria-label=Notes]");
+        if (!old || !window.OverType) return;
+        const box = document.createElement("div");
+        box.className = "notes-editor";
+        old.replaceWith(box);
+        const v = n => `var(--pico-${n})`;
+        new OverType(box, {
+          value: old.value, smartLists: false, spellcheck: true, placeholder: "",
+          fontFamily: v("font-family-monospace"), fontSize: ".8rem", lineHeight: 1.5, padding: ".75rem",
+          textareaProps: {name: "text", "aria-label": "Notes"},
+          theme: {name: "carrel", colors: {
+            bgPrimary: v("form-element-background-color"), bgSecondary: v("form-element-background-color"),
+            text: v("color"), textPrimary: v("color"), textSecondary: v("muted-color"), h1: v("primary"), h2: v("primary"), h3: v("primary"),
+            strong: v("color"), em: v("color"), link: v("primary"), code: v("color"), del: v("muted-color"), listMarker: v("primary"),
+            codeBg: v("code-background-color"), blockquote: v("muted-color"), hr: v("muted-color"),
+            syntaxMarker: v("muted-color"), syntax: v("muted-color"), rawLine: v("muted-color"), cursor: v("color"), selection: v("primary-focus"),
+          }},
+        });
+      })();
+    </script>
+    </div>
+
+    </div>
+    <script>
+      // Tabs: one section at a time. The tab picked by hand is remembered in this browser; a #link into a
+      // section, or the focus drawer, opens its tab for now without changing that.
+      (() => {
+        const tabs = [...document.querySelectorAll("[role=tab]")], panels = [...document.querySelectorAll(".tab-panel")];
+        const showTab = name => {
+          tabs.forEach(t => t.setAttribute("aria-selected", t.dataset.tab === name));
+          panels.forEach(p => p.hidden = p.dataset.tab !== name);
+        };
+        window.showTab = showTab;
+        const fromHash = () => {
+          const el = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+          const panel = el?.closest(".tab-panel");
+          if (panel) { showTab(panel.dataset.tab); el.scrollIntoView(); }
+          return !!panel;
+        };
+        let saved; try { saved = localStorage.itemTab; } catch {}
+        if (!fromHash()) showTab(tabs.some(t => t.dataset.tab === saved) ? saved : "transcription");
+        addEventListener("hashchange", fromHash);
+        tabs.forEach(t => t.addEventListener("click", () => { showTab(t.dataset.tab); try { localStorage.itemTab = t.dataset.tab; } catch {} }));
+        // The Index tab's count follows tags accepted, added or removed in place.
+        document.getElementById("tags").addEventListener("htmx:afterSwap", e =>
+          document.querySelector("[role=tab][data-tab=index] .num").textContent = e.currentTarget.querySelectorAll(".tag:not(.pending)").length);
+      })();
+    </script>
+
+    <details class="more" open><summary>History, provenance and delete</summary>
+    <div id="history">
+    <h2>History</h2>
+    <details><summary>Transcription versions ({{ history|length }})</summary>
+      <ol>
+        {% for v in history %}
+        <li>{{ v.created_at }} · {{ "LLM" if v.origin == "gemini" else v.origin }}{% if v.page_models != "[]" %} · {{ (v.page_models|fromjson)|unique|join(", ") }}{% endif %}{% if v.reviewed %} · reviewed{% endif %}
+          {% if not loop.first and not busy %}<form method="post" action="{{ url_for('carrel.restore', item_id=item.id, kind='transcription', version_id=v.id) }}" class="inline"><button>Restore</button></form>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </details>
+    <details><summary>Notes versions ({{ notes_versions|length }})</summary>
+      <ol>
+        {% for v in notes_versions %}
+        <li>{{ v.created_at }} · {{ v.text[:60] }}
+          {% if not loop.first %}<form method="post" action="{{ url_for('carrel.restore', item_id=item.id, kind='notes', version_id=v.id) }}" class="inline"><button>Restore</button></form>{% endif %}
+        </li>
+        {% endfor %}
+      </ol>
+    </details>
+    </div>
+
+    {% if transcription %}
+    <h2>Provenance</h2>
+    <dl class="provenance">
+      <dt>Date</dt><dd>{{ transcription.created_at }} UTC</dd>
+      <dt>Origin</dt><dd>{{ "LLM" if transcription.origin == "gemini" else transcription.origin }}</dd>
+      <dt>Models by page</dt><dd>{% for m in page_models %}p{{ loop.index }}: {{ m }}{% if m == fallback_model %} (fallback){% endif %}{{ ", " if not loop.last }}{% else %}—{% endfor %}</dd>
+      <dt>Metadata model</dt><dd>{{ transcription.metadata_model or "—" }}</dd>
+      <dt>Tokens</dt><dd>{{ transcription.input_tokens }} in / {{ transcription.output_tokens }} out</dd>
+      <dt>Cost</dt><dd>{{ "$%.4f"|format(transcription.cost) if transcription.cost is not none else "—" }}</dd>
+      <dt>Pipeline</dt><dd>{{ transcription.pipeline_version or "—" }}</dd>
+    </dl>
+    {% if current_prompts.prompt_text %}<details><summary>Transcription prompt</summary><pre>{{ current_prompts.prompt_text }}</pre></details>{% endif %}
+    {% if current_prompts.metadata_prompt_text %}<details><summary>Metadata prompt</summary><pre>{{ current_prompts.metadata_prompt_text }}</pre></details>{% endif %}
+    {% endif %}
+
+    <h2 id="delete">Delete</h2>
+    <form method="post" action="{{ url_for('carrel.delete_item', item_id=item.id) }}" class="row"
+          onsubmit='return confirm("Delete " + {{ display_title(item)|tojson }} + " from Carrel? Its versions, notes and tags go too (a backup is made first). Files on disk{% if item.vault_filename %} and its vault note{% endif %} are not touched.")'>
+      <button class="outline danger" {% if busy %}disabled title="A transcription job is queued or running"{% endif %}>Delete item</button>
+      <span class="meta">Removes it from Carrel only; files on disk{% if item.vault_filename %} and the vault note{% endif %} stay. Re-imports won't bring it back.</span>
+    </form>
+    </details>
+  </section>
+</div>
+<script src="{{ url_for('static', filename='panzoom.min.js') }}"></script>
+<script src="{{ url_for('static', filename='viewer.js') }}"></script>
+<script src="{{ url_for('static', filename='tags.js') }}"></script>
+<script>
+  // Autosave (issue #39). A form marked data-autosave="ms" saves that long after typing stops, when focus
+  // leaves it (another field, a tab, another window), and on ⌘S. Metadata waits a second; transcription and
+  // notes wait 20s, since every save of those is a new version in their append-only history.
+  (() => {
+    const all = () => [...document.querySelectorAll("form[data-autosave]")];
+    const cue = form => document.querySelector(`[data-cue-for="${form.id}"]`);
+    const show = (form, state, text) => { const c = cue(form); if (c) { c.dataset.state = state; c.textContent = text; } };
+    const body = form => new URLSearchParams(new FormData(form));
+    // What each form last saved, by id. A section the server redraws (Mark reviewed, say) brings
+    // a new form holding what is saved, so it starts clean.
+    const saved = new Map(), timers = new Map(), known = new WeakSet();
+    const sending = new Map();  // form id -> {text, sent}: the save on its way, so the same text isn't posted twice
+    let actions = 0;            // goes up as another action starts and as it goes ahead (see saveFirst)
+    const learn = () => all().forEach(f => { if (!known.has(f)) { known.add(f); saved.set(f.id, body(f).toString()); } });
+    learn();
+    document.addEventListener("htmx:afterSettle", learn);
+    // What a save changes elsewhere (the status pill, Mark reviewed, paragraph links, the title) comes back as
+    // the save's answer and is swapped in by id, leaving the form being typed in alone.
+    function swap(parts, ids) {
+      const page = new DOMParser().parseFromString(parts, "text/html");
+      for (const id of (ids || "").split(" ")) {
+        const now = document.getElementById(id), next = page.getElementById(id);
+        // A part whose button is mid-request stays (htmx reads how to swap the answer from that button), and
+        // so does one holding the keyboard focus, or the button about to be pressed would be gone.
+        if (now && next && !now.querySelector(".htmx-request") && !now.contains(document.activeElement)) { now.replaceWith(next); htmx.process(next); }
+      }
+    }
+    // Nor is anything swapped under a pressed mouse button: its click would land on nothing. Wait for the release.
+    let pressed = false;
+    addEventListener("pointerdown", () => pressed = true, true);
+    for (const up of ["pointerup", "pointercancel"]) addEventListener(up, () => pressed = false, true);
+    const released = () => pressed && new Promise(done => addEventListener("pointerup", () => setTimeout(done), {capture: true, once: true}));
+    // Posts a form's text unless the server has it, after any older save of the same form. False if it failed;
+    // otherwise the server's answer (true when there was nothing to send).
+    function send(form) {
+      clearTimeout(timers.get(form.id));
+      const data = body(form), text = data.toString(), before = sending.get(form.id);
+      if (before?.text === text) return before.sent;
+      if (!before && text === saved.get(form.id)) return Promise.resolve(true);
+      show(form, "saving", "Saving…");
+      const sent = Promise.resolve(before?.sent)
+        .then(() => fetch(form.action, {method: "POST", body: data, headers: {"X-Autosave": "1"}}))
+        .then(async r => {
+          if (!r.ok) throw new Error((await r.text()).slice(0, 200) || `error ${r.status}`);
+          saved.set(form.id, text);
+          form.querySelectorAll("textarea").forEach(t => t.defaultValue = t.value);
+          return await r.text() || true;
+        })
+        .catch(err => { show(form, "error", "Not saved: " + err.message); return false; })
+        .finally(() => { if (sending.get(form.id)?.sent === sent) sending.delete(form.id); });
+      sending.set(form.id, {text, sent});
+      return sent;
+    }
+    const unsaved = form => sending.has(form.id) || body(form).toString() !== saved.get(form.id);
+    async function save(form) {
+      if (!form.isConnected) return;  // its section was redrawn since: a timer left on the old form has nothing to save
+      if (!unsaved(form)) { clearTimeout(timers.get(form.id)); show(form, "", ""); return; }
+      const at = actions, parts = await send(form);
+      if (!parts) return;
+      await released();
+      // Another action begun meanwhile redraws or reloads, and these parts are older than what it shows.
+      if (at === actions && parts !== true) swap(parts, form.dataset.refresh);
+      show(form, "saved", "Saved " + new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}));
+    }
+    // Other actions on the page (Mark reviewed, Send to vault) take turns with saving: one that
+    // starts while typing is unsaved waits for the save, then goes ahead. If the save fails it doesn't, and
+    // the cue says why.
+    function saveFirst(e, go) {
+      actions++;
+      if (!sending.size && !all().some(unsaved)) return;
+      e.preventDefault(); e.stopPropagation();
+      Promise.all([...all().map(send), ...[...sending.values()].map(s => s.sent)])
+        .then(sent => { if (sent.every(Boolean)) { actions++; go(); } });
+    }
+    document.addEventListener("htmx:confirm", e => {  // an in-place action: it redraws its [hx-select] section
+      if (e.target.closest("[hx-select]")) saveFirst(e, () => e.detail.issueRequest());
+    });
+    let again = false;
+    document.addEventListener("submit", e => {
+      const form = e.target;
+      if (form.matches("[data-autosave]")) { e.preventDefault(); save(form); }  // Enter in a field
+      else if (!again && !form.hasAttribute("hx-post"))  // a plain post, which reloads the page
+        saveFirst(e, () => { again = true; try { form.requestSubmit(e.submitter); } finally { again = false; } });
+    }, true);
+    const formOf = e => e.target.closest?.("form[data-autosave]");
+    document.addEventListener("input", e => {
+      const form = formOf(e);
+      if (!form) return;
+      show(form, "dirty", "Unsaved changes");
+      clearTimeout(timers.get(form.id));
+      timers.set(form.id, setTimeout(() => save(form), +form.dataset.autosave));
+    });
+    document.addEventListener("focusout", e => { const form = formOf(e); if (form && !form.contains(e.relatedTarget)) save(form); });
+    addEventListener("keydown", e => {  // ⌘S from anywhere on the page, so the browser's own Save doesn't open
+      if (e.key === "s" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); all().forEach(save); }
+    });
+    addEventListener("visibilitychange", () => { if (document.hidden) all().forEach(save); });
+    // Leaving the page: send what's unsaved with keepalive (it outlives the page, up to 64 KB), and note in
+    // this tab what was sent and what it replaced. The browser warns, as it used to, only about what couldn't
+    // be sent: text too long for keepalive, or a form whose last save failed.
+    const left = "carrel-left:" + location.pathname;
+    addEventListener("beforeunload", e => {
+      const sent = {};
+      for (const form of all()) {
+        const data = body(form), text = data.toString();
+        if (text === saved.get(form.id)) continue;
+        if (text.length > 60000 || cue(form)?.dataset.state === "error") { e.preventDefault(); continue; }
+        fetch(form.action, {method: "POST", body: data, headers: {"X-Autosave": "1"}, keepalive: true});
+        sent[form.id] = {from: saved.get(form.id), text};
+        saved.set(form.id, text);
+      }
+      try { if (Object.keys(sent).length) sessionStorage.setItem(left, JSON.stringify(sent)); } catch {}
+    });
+    // Back on a page left that way (a reload, or coming back later in this tab). If a form still shows what
+    // the typing replaced, the save lost the race with this load or never arrived: send it again, then load
+    // the page again. If it shows anything else, the text has moved on since and is left alone.
+    let sent = {};
+    try { sent = JSON.parse(sessionStorage.getItem(left)) || {}; sessionStorage.removeItem(left); } catch {}
+    const behind = all().filter(f => sent[f.id]?.from === saved.get(f.id));
+    if (behind.length) Promise.all(behind.map(f =>
+      fetch(f.action, {method: "POST", body: new URLSearchParams(sent[f.id].text), headers: {"X-Autosave": "1"}})
+        .then(r => { if (!r.ok) throw new Error(`error ${r.status}`); })))
+      .then(() => location.reload())
+      .catch(err => {  // kept for the next load of this page
+        try { sessionStorage.setItem(left, JSON.stringify(sent)); } catch {}
+        behind.forEach(f => show(f, "error", "What you typed before leaving wasn't saved (" + err.message + "). Reload to try again."));
+      });
+  })();
+</script>
+<script>
+  // Focus mode (spike): f puts the page image in the whole window; n opens the rest of the page as a drawer over it.
+  (() => {
+    const root = document.documentElement;
+    const refit = () => dispatchEvent(new Event("resize"));  // the viewer refits on resize
+    const setFocus = on => {  // in the drawer, metadata, history and the rest start folded
+      document.querySelectorAll("details.more").forEach(d => d.open = !on);
+      root.classList.toggle("focus", on); root.classList.remove("drawer"); localStorage.focusMode = on ? "1" : ""; refit(); };
+    const setDrawer = on => {
+      root.classList.toggle("drawer", on);
+      if (on) { window.showTab?.("notes"); document.getElementById("notes-section").scrollIntoView(); document.querySelector("#notes-section textarea")?.focus({preventScroll: true}); }
+      else document.activeElement?.blur();
+    };
+    if (localStorage.focusMode) setFocus(true);
+    // Source on top: the page above, the rest of the item scrolling below (set before the page draws, at the top).
+    const stack = document.getElementById("stack-toggle");
+    const label = () => stack.textContent = root.classList.contains("stacked") ? "Side by side" : "Source on top";
+    label();
+    stack.onclick = () => { const on = root.classList.toggle("stacked"); localStorage.itemStacked = on ? "1" : "";
+      stack.closest("details").open = false; label(); refit(); };
+    document.getElementById("focus-on").onclick = () => setFocus(true);
+    document.getElementById("focus-notes").onclick = () => setDrawer(true);
+    document.querySelectorAll(".focus-off").forEach(b => b.onclick = e => { e.preventDefault(); setFocus(false); });
+    // Option+F and Option+N work even while typing. e.code, since on a Mac Option+N is a dead key (e.key is "Dead");
+    // Chrome, Safari and Firefox on macOS use no Option+letter shortcuts of their own.
+    addEventListener("keydown", e => {
+      if (e.key === "Escape" && root.classList.contains("drawer")) return setDrawer(false);
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.code === "KeyF") { e.preventDefault(); setFocus(!root.classList.contains("focus")); }
+      else if (e.code === "KeyN" && root.classList.contains("focus")) { e.preventDefault(); setDrawer(!root.classList.contains("drawer")); }
+    });
+  })();
+</script>
+{% endblock %}

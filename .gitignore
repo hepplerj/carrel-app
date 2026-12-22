@@ -1,0 +1,24 @@
+__pycache__/
+.venv/
+.pytest_cache/
+.env
+*.db
+data/
+newspaper-examples/
+import-newspaper/
+
+.superpowers/
+docs/
+todo.md
+*.csv
+refs/
+
+# Local agent settings and notes (AGENTS.md is the public one)
+CLAUDE.md
+.claude/settings.local.json
+.claude/worktrees/
+.worktrees/
+
+.DS_Store
+.ruff_cache/
+.env.*

@@ -1,0 +1,7 @@
+<h2>“{{ term }}” in {{ year }}: {{ docs|length }} document{{ "s" if docs|length != 1 }}</h2>
+{% for d in docs %}
+<p class="doc"><a href="{{ url_for('carrel.item_page', item_id=d.id) }}">{{ d.title }}</a> <span class="meta">{{ d.date }}{% if d.uses > d.hits|length %} · {{ d.hits|length }} of {{ d.uses }} uses shown{% endif %}</span></p>
+<div class="kwic">{% for h in d.hits %}<span class="before"><bdi>{{ h.before }}</bdi></span><mark>{{ h.match }}</mark><span>{{ h.after }}</span>{% endfor %}</div>
+{% else %}
+<p class="meta">No transcribed documents from {{ year }} use it.</p>
+{% endfor %}

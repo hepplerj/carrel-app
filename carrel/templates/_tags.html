@@ -1,0 +1,34 @@
+{% for kind in kinds %}
+<div class="tags-kind" data-kind="{{ kind }}">
+  {% set pending = item_entities|selectattr("kind", "equalto", kind)|rejectattr("accepted")|list %}
+  <div class="tags-head">
+    <h3>{{ kind_labels[kind] }}</h3>
+    {% if pending|length > 1 %}{% set what = pending|length ~ " suggested " ~ kind_labels[kind]|lower %}
+    <form method="post" action="{{ url_for('carrel.entity_action_all', item_id=item.id, kind=kind, action='accept') }}"
+          hx-post="{{ url_for('carrel.entity_action_all', item_id=item.id, kind=kind, action='accept') }}" hx-confirm="Accept all {{ what }}?">
+      <button class="accept-all">✓ Accept all</button></form>
+    <form method="post" action="{{ url_for('carrel.entity_action_all', item_id=item.id, kind=kind, action='reject') }}"
+          hx-post="{{ url_for('carrel.entity_action_all', item_id=item.id, kind=kind, action='reject') }}" hx-confirm="Reject all {{ what }}? Accepted ones stay.">
+      <button class="reject-all">× Reject all</button></form>
+    {% endif %}
+  </div>
+  <div class="tag-list">
+    {% for e in item_entities if e.kind == kind %}
+    <span class="tag {{ 'pending' if not e.accepted }}">
+      <a href="/?entity={{ e.id }}">{{ e.name }}</a>
+      {% if not e.accepted %}
+      <form method="post" action="{{ url_for('carrel.entity_action', item_id=item.id, entity_id=e.id, action='accept') }}"
+            hx-post="{{ url_for('carrel.entity_action', item_id=item.id, entity_id=e.id, action='accept') }}"><button aria-label="Accept {{ e.name }}" title="Accept">✓</button></form>
+      {% endif %}
+      <form method="post" action="{{ url_for('carrel.entity_action', item_id=item.id, entity_id=e.id, action='reject') }}"
+            hx-post="{{ url_for('carrel.entity_action', item_id=item.id, entity_id=e.id, action='reject') }}"><button aria-label="{{ 'Reject' if not e.accepted else 'Remove' }} {{ e.name }}" title="{{ 'Reject' if not e.accepted else 'Remove' }}">×</button></form>
+    </span>
+    {% endfor %}
+    <form class="tag-add" method="post" action="{{ url_for('carrel.add_entity', item_id=item.id) }}"
+          hx-post="{{ url_for('carrel.add_entity', item_id=item.id) }}">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <input name="name" required pattern=".*\S.*" title="Enter a name" autocomplete="off" placeholder="Add…" aria-label="Add {{ kind_labels[kind]|lower }}">
+    </form>
+  </div>
+</div>
+{% endfor %}

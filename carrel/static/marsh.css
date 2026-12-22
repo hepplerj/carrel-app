@@ -1,0 +1,46 @@
+/* The marsh palette, over the Carbon look. Loaded after carrel.css;
+   delete this file and its <link> in base.html to go back. Marsh green for links and the sidebar,
+   decoy orange for primary buttons, warm stone greys in place of Carbon's cool ones. */
+:root:not([data-theme=dark]), [data-theme=light] {
+  --pico-background-color: #fbfaf7; --pico-color: #3d3935; --pico-muted-color: #6b645c;
+  --pico-muted-border-color: #e2ddd5; --pico-card-sectioning-background-color: #f2efe9;
+  --pico-h1-color: #302b26; --pico-h2-color: #302b26; --pico-h3-color: #302b26;
+  --pico-primary: #3a5346; --pico-primary-background: #d05f27; --pico-primary-border: #d05f27;
+  --pico-primary-underline: rgba(58, 83, 70, .4); --pico-primary-hover: #25382e;
+  --pico-primary-hover-background: #b04c1b; --pico-primary-hover-border: #b04c1b;
+  --pico-primary-hover-underline: #25382e; --pico-primary-focus: rgba(58, 83, 70, .5);
+  --pico-form-element-background-color: #f2efe9; --pico-form-element-border-color: #b0a99f;
+  --pico-form-element-active-border-color: #3a5346; --pico-form-element-focus-color: #3a5346;
+  --pico-table-border-color: #e2ddd5; --pico-code-background-color: #f2efe9;
+  --pico-dropdown-background-color: #fbfaf7; --pico-dropdown-border-color: #e2ddd5; --pico-dropdown-hover-background-color: #e9e4db;
+  --row-hover: #e9e4db; --nav-bg: #3a5346;
+}
+[data-theme=dark] {
+  --pico-background-color: #1f201b; --pico-color: #eeebe5; --pico-muted-color: #b0a99f;
+  --pico-muted-border-color: #3d3a33; --pico-card-sectioning-background-color: #2a2b25;
+  --pico-h1-color: #eeebe5; --pico-h2-color: #eeebe5; --pico-h3-color: #eeebe5;
+  --pico-primary: #9cbcaa; --pico-primary-background: #d05f27; --pico-primary-border: #d05f27;
+  --pico-primary-underline: rgba(156, 188, 170, .4); --pico-primary-hover: #c3dacc;
+  --pico-primary-hover-background: #b04c1b; --pico-primary-hover-border: #b04c1b;
+  --pico-primary-hover-underline: #c3dacc; --pico-primary-focus: rgba(156, 188, 170, .5);
+  --pico-form-element-background-color: #2a2b25; --pico-form-element-border-color: #766e64;
+  --pico-form-element-active-border-color: #9cbcaa; --pico-form-element-focus-color: #9cbcaa;
+  --pico-table-border-color: #3d3a33; --pico-code-background-color: #2a2b25;
+  --pico-dropdown-background-color: #2a2b25; --pico-dropdown-border-color: #3d3a33; --pico-dropdown-hover-background-color: #36372f;
+  --row-hover: #36372f; --nav-bg: #25382e; --pico-card-background-color: #2a2b25;
+}
+/* The sidebar is solid marsh green with white text, as the top bar was.
+   Scoped to its own parts so Jump to's results, which overhang it, keep the page's colours. */
+.app-nav { border-right: 0; }
+.app-nav :is(.nav-top, nav) { --pico-muted-color: rgb(255 255 255 / .62); }
+.app-nav nav a, .app-nav a.brand .wordmark { color: #fff; }
+.app-nav :is(.nav-top, nav) :is(a, button) { transition: color 70ms, background-color 70ms; }  /* Carbon's fast duration */
+.app-nav nav a:hover { background: rgb(255 255 255 / .08); color: #fff; }
+.app-nav nav a.active { background: rgb(255 255 255 / .14); color: #fff; border-left-color: #f0b48f; }
+.app-nav nav a.warn, .app-nav button:hover { color: #f0b48f; }
+html:is(:not(.nav-hidden), .nav-peek) .nav-toggle { color: rgb(255 255 255 / .62); }
+html:is(:not(.nav-hidden), .nav-peek) .nav-toggle:hover { background: rgb(255 255 255 / .08); color: #fff; }
+.app-nav .jump input[type=search] { color: #fff; background-color: rgb(255 255 255 / .1); border-color: rgb(255 255 255 / .25); }
+.app-nav .jump input[type=search]::placeholder { color: rgb(255 255 255 / .65); }
+.app-nav .jump input[type=search]:focus { background-color: rgb(255 255 255 / .16); border-color: rgb(255 255 255 / .6); }
+.app-nav .jump .jump-key { color: rgb(255 255 255 / .7); border-color: rgb(255 255 255 / .3); }

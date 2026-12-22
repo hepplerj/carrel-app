@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Correspondence network · Carrel{% endblock %}
+{% block main %}
+<h1>Correspondence network</h1>
+<form class="filters" method="get" action="{{ url_for('carrel.network_page') }}">
+  <label class="inline-field">From <input type="number" name="from" value="{{ start }}" min="{{ lo }}" max="{{ hi }}"></label>
+  <label class="inline-field">to <input type="number" name="to" value="{{ end }}" min="{{ lo }}" max="{{ hi }}"></label>
+  <label class="inline-field">at least <input type="number" name="min" value="{{ min_letters }}" min="1"> letters per pair</label>
+  <button>Update</button>
+</form>
+<p class="meta">{{ net.nodes|length }} people, {{ net.letters }} letters, memos and telegrams with both a sender and a recipient, {{ start }}–{{ end }}.
+  Lines join people who wrote to each other (thicker means more letters, either way); dashed lines rest on senders or recipients an LLM filled and you haven't confirmed.
+  People are sized by letters and shaded from <span class="swatch sender">mostly sending</span> to <span class="swatch receiver">mostly receiving</span>.
+  Hover to focus, click to list letters, drag to rearrange, scroll to zoom.</p>
+<p class="meta">Export (directed, sender → recipient):
+  <a href="{{ url_for('carrel.network_export', fmt='csv', **query) }}">CSV edge list</a> ·
+  <a href="{{ url_for('carrel.network_export', fmt='gexf', **query) }}">GEXF for Gephi</a> ·
+  <a href="{{ url_for('carrel.network_export', fmt='json', **query) }}">JSON (nodes and links, with each letter's id, title and date)</a></p>
+<div class="network">
+  <svg id="network" role="img" aria-label="Correspondence network"></svg>
+  <aside id="network-detail" class="meta">Click a person or a line.</aside>
+</div>
+
+<script src="{{ url_for('static', filename='d3.min.js') }}"></script>
+<script>
+  const net = {{ net|tojson }};
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
+  const listLetters = (heading, letters) => {
+    document.getElementById("network-detail").innerHTML = `<strong>${esc(heading)}</strong><ul>` +
+      letters.sort((a, b) => String(a.date).localeCompare(String(b.date)))
+        .map(l => `<li><a href="/items/${l.id}">${esc(l.title || "Untitled")}</a> <span class="meta">${esc(l.date)}</span></li>`).join("") + "</ul>";
+  };
+
+  (() => {
+    const svg = d3.select("#network"), box = svg.node().getBoundingClientRect(), w = box.width, h = box.height;
+    if (!net.nodes.length) { svg.append("text").attr("x", 20).attr("y", 30).text("No letters with both a sender and a recipient in this range."); return; }
+    // One line per pair of people: both directions combined, the split kept for hover and the panel.
+    const pairs = new Map();
+    for (const l of net.links) {
+      const [a, b] = [l.source, l.target].sort(), key = a + "\u0000" + b;
+      const p = pairs.get(key) || pairs.set(key, {source: a, target: b, counts: {}, letters: [], confirmed: 0, weight: 0}).get(key);
+      p.counts[`${l.source} → ${l.target}`] = l.weight;
+      p.letters.push(...l.letters); p.weight += l.weight; p.confirmed += l.confirmed;
+    }
+    const links = [...pairs.values()], nodes = net.nodes.map(n => ({...n}));
+    const total = n => n.sent + n.received, size = n => 3 + Math.sqrt(total(n)) * 2;
+    const shade = d3.scaleLinear([0, 0.5, 1], ["#d0773e", "#8f8f8f", "#3d7cc9"]);  // received … sent
+    const neighbors = new Map(nodes.map(n => [n.id, new Set([n.id])]));
+    links.forEach(l => { neighbors.get(l.source).add(l.target); neighbors.get(l.target).add(l.source); });
+
+    const g = svg.append("g");
+    svg.call(d3.zoom().scaleExtent([0.2, 6]).on("zoom", e => g.attr("transform", e.transform)));
+    const link = g.append("g").selectAll("line").data(links).join("line").attr("class", "link")
+      .attr("stroke-width", l => Math.min(0.8 + Math.sqrt(l.weight), 6))
+      .attr("stroke-dasharray", l => l.confirmed ? null : "3 3")
+      .on("click", (e, l) => listLetters(Object.entries(l.counts).map(([k, v]) => `${k}: ${v}`).join(" · "), l.letters));
+    link.append("title").text(l => Object.entries(l.counts).map(([k, v]) => `${k}: ${v}`).join("\n"));
+    const node = g.append("g").selectAll("g").data(nodes).join("g").attr("class", "node")
+      .on("mouseenter", (e, n) => focus(n.id)).on("mouseleave", () => focus(null))
+      .on("click", (e, n) => listLetters(`${n.id}: sent ${n.sent}, received ${n.received}`,
+        links.filter(l => l.source.id === n.id || l.target.id === n.id).flatMap(l => l.letters)))
+      .call(d3.drag().on("start", (e, d) => { if (!e.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+                     .on("drag", (e, d) => { d.fx = e.x; d.fy = e.y; })
+                     .on("end", (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = d.fy = null; }));
+    node.append("circle").attr("r", size).attr("fill", n => shade(n.sent / total(n)));
+    const labelled = new Set(nodes.slice(0, 30).map(n => n.id));
+    node.append("text").attr("dx", n => size(n) + 3).attr("dy", "0.35em").attr("class", n => labelled.has(n.id) ? "" : "hidden-label").text(n => n.id);
+    node.append("title").text(n => `${n.id}: sent ${n.sent}, received ${n.received}`);
+
+    function focus(id) {  // fade everyone outside this person's correspondents
+      const near = id ? neighbors.get(id) : null;
+      node.classed("faded", n => near && !near.has(n.id)).classed("focus", n => near && near.has(n.id));
+      link.classed("faded", l => near && l.source.id !== id && l.target.id !== id);
+    }
+    const sim = d3.forceSimulation(nodes)
+      .force("link", d3.forceLink(links).id(n => n.id).distance(50))
+      .force("charge", d3.forceManyBody().strength(-50))
+      .force("center", d3.forceCenter(w / 2, h / 2))
+      .force("x", d3.forceX(w / 2).strength(0.07))  // keep separate clusters in the frame
+      .force("y", d3.forceY(h / 2).strength(0.07))
+      .force("collide", d3.forceCollide().radius(n => size(n) + 2))
+      .on("tick", () => {
+        link.attr("x1", l => l.source.x).attr("y1", l => l.source.y).attr("x2", l => l.target.x).attr("y2", l => l.target.y);
+        node.attr("transform", n => `translate(${n.x},${n.y})`);
+      });
+  })();
+</script>
+{% endblock %}

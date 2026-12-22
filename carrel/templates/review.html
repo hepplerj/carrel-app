@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Review: {{ display_title(item) }} · Carrel{% endblock %}
+{% block main %}
+<div class="item review">
+  {% include "_viewer.html" %}
+
+  <section class="panel">
+    <nav class="neighbors meta">
+      {% if prev_id %}<a data-key="k" href="{{ url_for('carrel.review_page', item_id=prev_id, **filter_query) }}">← Previous</a>{% endif %}
+      {% if position %}<span>{{ position }} of {{ total }} in this list</span>{% endif %}
+      {% if next_id %}<a data-key="j" href="{{ url_for('carrel.review_page', item_id=next_id, **filter_query) }}">Skip →</a>{% endif %}
+      <a class="spacer-left" href="{{ url_for('carrel.item_page', item_id=item.id, **filter_query) }}">Open item</a>
+    </nav>
+    <h1>{{ display_title(item) }} {% include "_badge.html" with context %}</h1>
+    <p class="meta">{{ [item.date, item.publisher or item.creator, item.collection]|select|join(" · ") }}</p>
+    {% if item.summary %}<p class="summary">{{ item.summary }}</p>{% endif %}
+
+    {% if transcription %}
+    <form method="post" action="{{ url_for('carrel.review_next', item_id=item.id) }}" id="review-form">
+      {% for k, v in filter_query.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+      <textarea name="text" aria-label="Transcription" {% if busy %}readonly{% endif %}>{{ transcription.text }}</textarea>
+      <div class="row">
+        <button name="action" value="next" {% if busy %}disabled{% endif %}>{{ "Save & next" if transcription.reviewed else "Mark reviewed & next" }}</button>
+        <button class="outline" name="action" value="save" {% if busy %}disabled{% endif %}>Save</button>
+        <span class="meta">{% if busy %}Locked while a transcription job runs.{% else %}⌘/Ctrl+Enter: {{ "save" if transcription.reviewed else "mark reviewed" }} and go to the next · j / k: next / previous{% endif %}</span>
+      </div>
+    </form>
+    {% else %}
+    <p class="meta">Not transcribed yet. {% if next_id %}<a href="{{ url_for('carrel.review_page', item_id=next_id, **filter_query) }}">Skip to the next item →</a>{% endif %}</p>
+    {% endif %}
+  </section>
+</div>
+<script src="{{ url_for('static', filename='panzoom.min.js') }}"></script>
+<script src="{{ url_for('static', filename='viewer.js') }}"></script>
+<script>
+  // ⌘/Ctrl+Enter anywhere: mark reviewed (or save) and move on.
+  addEventListener("keydown", e => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+      const next = document.querySelector('#review-form button[value="next"]:not([disabled])');
+      if (next) { e.preventDefault(); next.click(); }
+    }
+  });
+  // An edit is lost if the page is left any way but by its own buttons (Skip, j/k,
+  // Open item, a reload): the browser asks first.
+  (() => {
+    const form = document.getElementById("review-form");
+    if (!form) return;
+    const area = form.querySelector("textarea");
+    let saving = false;
+    form.addEventListener("submit", () => saving = true);
+    addEventListener("beforeunload", e => {
+      if (!saving && area.value !== area.defaultValue) e.preventDefault();
+    });
+  })();
+</script>
+{% endblock %}

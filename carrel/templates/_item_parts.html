@@ -1,0 +1,61 @@
+{# The parts of the item page that a save changes away from the form being typed in. item.html calls these
+   macros; an autosave's answer (web.back_to_item) is this file rendered with parts=True, and the page swaps
+   the parts it asked for in by id. #}
+{% from "_model.html" import model_select %}
+{% macro item_title() %}
+<h1 id="item-title">{{ display_title(item) }}</h1>
+{% endmacro %}
+{% macro item_line() %}
+{% set skipped = pages|selectattr("skip")|list|length if pages else 0 %}
+<p class="item-line" id="item-line">{% with row = status_row %}{% include "_badge.html" %}{% endwith %}
+  <span class="num">{{ item.date or "Undated" }}</span>{% if item.doc_type %} · {{ item.doc_type }}{% endif %}
+  {% if pages %} · <span class="num">{{ pages|length }}</span> page{{ "s" if pages|length > 1 }}{% if skipped %}, <span class="num">{{ skipped }}</span> skipped{% endif %}{% endif %}
+  {% if item.box %} · Box {{ item.box }}{% endif %}</p>
+{% endmacro %}
+{% macro metadata_actions() %}
+<div class="row" id="metadata-actions">
+  <span class="save-cue" data-cue-for="metadata-form" role="status"></span>
+  {% if gemini_fields %}
+  <form method="post" action="{{ url_for('carrel.confirm_gemini', item_id=item.id) }}"><button class="outline">Confirm LLM's values</button></form>
+  {% endif %}
+</div>
+{% endmacro %}
+{% macro tx_actions() %}
+<div class="row" id="tx-actions">
+  <span class="save-cue" data-cue-for="transcription-form" role="status"></span>
+  {% if transcription and not transcription.reviewed and not busy %}
+  <form method="post" action="{{ url_for('carrel.review', item_id=item.id) }}" hx-post="{{ url_for('carrel.review', item_id=item.id) }}"><button>Mark reviewed</button></form>
+  {% elif transcription and not busy %}
+  <form method="post" action="{{ url_for('carrel.unreview', item_id=item.id) }}" hx-post="{{ url_for('carrel.unreview', item_id=item.id) }}"><button class="outline secondary">Mark not reviewed</button></form>
+  {% endif %}
+  <form method="post" action="{{ url_for('carrel.retranscribe', item_id=item.id) }}"
+        {% if needs_confirm %}onsubmit="return confirm('Replace the reviewed transcription? It stays in history, but paragraph links will point at old text.')"{% endif %}>
+    <input type="hidden" name="confirm" value="1">
+    {% set off = item.no_transcribe or unusable %}
+    <button class="outline" {% if item.no_transcribe %}disabled title="Set to not transcribe"{% elif unusable %}disabled title="Some page files are missing or still downloading from iCloud"{% endif %}>{{ "Re-transcribe" if transcription else "Transcribe" }}</button>
+    {% if transcription and declined_page in transcription.text %}
+    <button class="outline" name="scope" value="declined" {% if off %}disabled{% endif %} title="Transcribe only the pages marked [not transcribed]; the other pages stay as they are">Fill declined pages</button>
+    {% endif %}
+    {{ model_select() }}
+  </form>
+</div>
+{% endmacro %}
+{% macro paragraph_links() %}
+<div id="paragraph-links">
+{% if paragraphs %}
+<h3>Paragraph links</h3>
+<ul class="links">
+  {% for pid, preview, link, for_notes in paragraphs %}
+  <li>
+    <button type="button" class="copy outline secondary" data-link="{{ link or '' }}"
+            {% if not link %}disabled title="Send to the vault first"{% endif %}
+            onclick="navigator.clipboard.writeText(this.dataset.link); this.textContent = 'Copied'">Copy link</button>
+    <code>^{{ pid }}</code> {{ preview }}{% if for_notes %} <span class="meta">· for {{ for_notes|join(", ") }}</span>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% if not item.vault_filename %}<p class="meta">Send to the vault first to get links.</p>{% endif %}
+{% endif %}
+</div>
+{% endmacro %}
+{% if parts %}{{ item_title() }}{{ item_line() }}{{ metadata_actions() }}{{ tx_actions() }}{{ paragraph_links() }}{% endif %}

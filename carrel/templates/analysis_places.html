@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Places · Carrel{% endblock %}
+{% block main %}
+<h1>Places</h1>
+<form class="filters" method="get" action="{{ url_for('carrel.places_page') }}">
+  <label class="inline-field">From <input type="number" name="from" value="{{ start }}" min="{{ lo }}" max="{{ hi }}"></label>
+  <label class="inline-field">to <input type="number" name="to" value="{{ end }}" min="{{ lo }}" max="{{ hi }}"></label>
+  <button>Update</button>
+</form>
+<p class="meta">{{ data.places|length }} places and {{ data.states|length }} states named in {{ data["items"]|length }} sources, {{ start }}–{{ end }}<span id="off-map"></span>.
+  Dots are towns, counties, rivers and the like, sized by how many sources name them; states are shaded by how many name the state itself.
+  Counts include names an LLM suggested that you haven't confirmed. Only places matched with confidence are here (<code>just places</code> lists the rest). Click a dot or state to list its sources. Pinch, ⌘-scroll, double-click or use + and − to zoom; drag to pan. Dots stay the same size, so crowded areas spread out.</p>
+<div class="map-zoom" role="toolbar" aria-label="Map zoom">
+  <button type="button" class="outline" id="map-in" aria-label="Zoom in">+</button>
+  <button type="button" class="outline" id="map-out" aria-label="Zoom out">−</button>
+  <button type="button" class="outline" id="map-reset" hidden>Reset</button>
+</div>
+<div class="network">
+  <svg id="places-map" viewBox="0 0 975 610" role="img" aria-label="Map of places named in the sources"></svg>
+  <aside id="network-detail" class="meta">Click a place or a state.</aside>
+</div>
+
+<script src="{{ url_for('static', filename='d3.min.js') }}"></script>
+<script src="{{ url_for('static', filename='topojson-client.min.js') }}"></script>
+<script>
+  const data = {{ data|tojson }};
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
+  const listItems = (p, mark) => {
+    d3.selectAll("#places-map .chosen").classed("chosen", false);
+    if (mark) d3.select(mark).classed("chosen", true);
+    const also = p.names.filter(n => n !== p.name);
+    document.getElementById("network-detail").innerHTML =
+      `<strong>${esc(p.name)}</strong>: ${p.items.length} sources (${p.confirmed} confirmed)` +
+      (also.length ? `<br>Also written ${also.map(esc).join(", ")}` : "") + "<ul>" +
+      p.items.map(id => data.items[id]).map((it, i) => [p.items[i], it])
+        .sort((a, b) => String(a[1].date).localeCompare(String(b[1].date)))
+        .map(([id, it]) => `<li><a href="/items/${id}">${esc(it.title)}</a> <span class="meta">${esc(it.date)}</span></li>`).join("") + "</ul>";
+  };
+
+  fetch("{{ url_for('static', filename='states-albers-10m.json') }}").then(r => r.json()).then(us => {
+    const svg = d3.select("#places-map"), map = svg.append("g");
+    // The outline is pre-projected for this projection (us-atlas states-albers-10m).
+    const projection = d3.geoAlbersUsa().scale(1300).translate([487.5, 305]);
+    const byState = new Map(data.states.map(s => [s.name, s]));
+    const most = d3.max(data.states, s => s.items.length) || 1;
+    map.append("g").selectAll("path").data(topojson.feature(us, us.objects.states).features).join("path")
+      .attr("class", "state").attr("d", d3.geoPath())
+      .attr("fill-opacity", f => 0.04 + 0.4 * Math.sqrt((byState.get(f.properties.name)?.items.length || 0) / most))
+      .on("click", function (e, f) { const s = byState.get(f.properties.name); if (s) listItems(s, null); })
+      .append("title").text(f => `${f.properties.name}: ${byState.get(f.properties.name)?.items.length || 0} sources`);
+    const shown = data.places.map(p => ({...p, xy: projection([p.lon, p.lat])})).filter(p => p.xy);
+    const off = data.places.length - shown.length;
+    if (off) document.getElementById("off-map").textContent = ` (${off} places outside the US aren't drawn)`;
+    const r = d3.scaleSqrt([0, d3.max(shown, p => p.items.length) || 1], [0, 18]);
+    const size = p => Math.max(r(p.items.length), 1.8);
+    const dots = map.append("g").selectAll("circle").data(shown).join("circle")  // biggest first, so small ones stay clickable
+      .attr("class", "place").attr("cx", p => p.xy[0]).attr("cy", p => p.xy[1]).attr("r", size)
+      .on("click", function (e, p) { listItems(p, this); });
+    dots.append("title").text(p => `${p.name}: ${p.items.length} sources`);
+
+    // Zoom and pan the map; dots keep their size on screen, so close places pull apart.
+    const reset = document.getElementById("map-reset");
+    // A plain scroll wheel scrolls the page; pinch (which arrives as ctrl-wheel) or ⌘-scroll zooms.
+    const zoom = d3.zoom().scaleExtent([1, 24]).translateExtent([[0, 0], [975, 610]])
+      .filter(e => (e.type !== "wheel" || e.ctrlKey || e.metaKey) && !e.button)
+      .on("zoom", ({transform}) => {
+        map.attr("transform", transform);
+        dots.attr("r", p => size(p) / transform.k);
+        reset.hidden = transform.k === 1;
+      });
+    svg.call(zoom);
+    reset.addEventListener("click", () => svg.transition().duration(400).call(zoom.transform, d3.zoomIdentity));
+    document.getElementById("map-in").addEventListener("click", () => svg.transition().duration(300).call(zoom.scaleBy, 2));
+    document.getElementById("map-out").addEventListener("click", () => svg.transition().duration(300).call(zoom.scaleBy, 0.5));
+  });
+</script>
+{% endblock %}

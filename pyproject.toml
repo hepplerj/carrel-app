@@ -1,0 +1,49 @@
+[project]
+name = "carrel"
+version = "0.1.0"
+description = "Local workbench for archival primary sources"
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.0",
+    "markdown>=3.5",
+    "pillow>=10.0",
+    "pymupdf>=1.24",
+    "google-genai>=2.31",
+    "httpx>=0.27",
+    "pydantic>=2.0",
+    "anthropic>=1.0",
+    "openpyxl>=3.1",
+]
+
+[project.scripts]
+carrel = "carrel.cli:main"
+
+[project.optional-dependencies]
+analysis = [
+    "scikit-learn>=1.5",
+    "scipy>=1.13",
+]
+mcp = [
+    "mcp>=2.3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pypdf>=5.0",
+    "pyyaml>=6.0",
+    "scikit-learn>=1.5",
+    "scipy>=1.13",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["carrel"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# pymupdf's SWIG bindings emit these on import under Python 3.12; silence only that message.
+filterwarnings = ["ignore:builtin type Swig.*has no __module__ attribute:DeprecationWarning"]

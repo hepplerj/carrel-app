@@ -1,0 +1,15 @@
+{% set label = status_label(row) %}
+{% set poll = label in ("queued", "running") %}
+{% if icon %}
+{# Library rows: a 14px icon in the state's badge colour: ring (waiting), half ring (under way or unchecked), check (done), cross (failed). #}
+<span class="status-icon {{ label|replace(" ", "-") }}" id="badge-{{ row.id }}" title="{{ label }}" role="img" aria-label="{{ label }}"
+  {% if poll %}hx-get="{{ url_for('carrel.badge', item_id=row.id, icon=1) }}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}><svg viewBox="0 0 14 14" aria-hidden="true">
+  {%- if label in ("processed", "reviewed") %}<circle cx="7" cy="7" r="6.5" fill="currentColor"/><path d="M4 7.2 6.2 9.4 10 5" fill="none" stroke="var(--icon-ink)" stroke-width="1.6"/>
+  {%- elif label == "failed" %}<circle cx="7" cy="7" r="5.75" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.8 4.8 9.2 9.2M9.2 4.8 4.8 9.2" stroke="currentColor" stroke-width="1.5"/>
+  {%- else %}<circle cx="7" cy="7" r="5.75" fill="none" stroke="currentColor" stroke-width="1.5"{% if label == "not transcribing" %} stroke-dasharray="2 2"{% endif %}/>
+    {%- if label in ("transcribed", "partial", "running", "queued") %}<path d="M7 3.25a3.75 3.75 0 0 1 0 7.5z" fill="currentColor"/>{% endif %}
+  {%- endif %}</svg></span>
+{% else %}
+<span class="badge {{ label|replace(" ", "-") }}" id="badge-{{ row.id }}" title="{{ label }}"
+  {% if poll %}hx-get="{{ url_for('carrel.badge', item_id=row.id) }}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>{{ label }}</span>
+{% endif %}

@@ -1,0 +1,8 @@
+{# The "transcribe with" menu. #}
+{% macro model_select(selected=None) -%}
+<select name="model" aria-label="Transcribe with" class="model-select">
+  {% for id, (label, per_page) in transcribers.items() %}
+  <option value="{{ id }}"{% if id == selected %} selected{% endif %}>{{ label }}</option>
+  {% endfor %}
+</select>
+{%- endmacro %}

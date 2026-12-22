@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Carrel{% endblock %}</title>
+  <script>
+    // Theme: "light" or "dark" from the sidebar's theme button, else the system setting (followed as it changes).
+    // Always set on <html data-theme> before the page paints, so the stylesheets need only that attribute.
+    (() => {
+      const system = matchMedia("(prefers-color-scheme: dark)");
+      window.setTheme = choice => {
+        try { choice === undefined ? (choice = localStorage.theme) : choice ? localStorage.theme = choice : localStorage.removeItem("theme"); } catch {}
+        document.documentElement.dataset.theme = choice || (system.matches ? "dark" : "light");
+        document.documentElement.dataset.themeChoice = choice || "system";
+      };
+      setTheme();
+      system.addEventListener("change", () => setTheme());
+      // Sidebar: hidden before paint on narrow windows, or when [ (or the toggle) last hid it on a wide one.
+      const root = document.documentElement;
+      let hide; try { hide = localStorage.navHidden === "1"; } catch {}
+      if (innerWidth < 900 || hide) root.classList.add("nav-hidden");
+      window.toggleNav = () => {
+        const hidden = root.classList.toggle("nav-hidden");
+        root.dataset.navManual = "1";  // the Library won't undo a hide the user chose
+        if (innerWidth >= 900) try { hidden ? localStorage.navHidden = "1" : localStorage.removeItem("navHidden"); } catch {}
+      };
+    })();
+  </script>
+  <link rel="icon" href="{{ url_for('static', filename='marsh-logo.svg') }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ url_for('static', filename='pico.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='carrel.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='marsh.css') }}">
+  <script src="{{ url_for('static', filename='htmx.min.js') }}"></script>
+</head>
+<body>
+  <div class="app">
+  <button type="button" class="nav-toggle" aria-label="Show or hide the sidebar" title="Sidebar ([)">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2.5"/><path d="M7.25 7v6"/></svg></button>
+  <aside class="app-nav">
+    <div class="nav-top">
+      <a class="brand" href="/"><img src="{{ url_for('static', filename='marsh-logo.svg') }}" alt=""><span class="wordmark">Carrel</span></a>
+      <button type="button" class="theme" id="theme-button"></button>
+    </div>
+    <form role="search" action="/" method="get" id="jump-form" class="jump">
+      <input type="search" name="q" id="jump" placeholder="Jump to item, person, list…" aria-label="Jump to an item, person, place or list"
+        autocomplete="off" hx-get="/jump" hx-trigger="input changed delay:150ms, search" hx-target="#jump-results" hx-sync="this:replace">
+      <kbd class="jump-key" aria-hidden="true">/</kbd>
+    </form>
+    <div id="jump-results"></div>
+    {% set on_library = quick_counts is defined %}
+    <nav>
+      <a href="/activity">Transcription</a>
+      <a href="/inbox">Inbox</a>
+      <a href="/upkeep">Upkeep</a>
+      {% if conflicts %}<a class="warn" href="/upkeep">{{ conflicts }} vault conflict{{ "s" if conflicts != 1 }}</a>{% endif %}
+      <section class="nav-library">
+        <h3>Library</h3>
+        {% if on_library %}
+        {% set scoped = filters.list or filters.recent %}
+        <a href="{{ url_for('carrel.library_page', **scope_link()) }}" class="{{ 'active' if not scoped and filters.status not in quick.values() }}">All items <span class="meta">{{ "{:,}".format(quick_counts[""]) }}</span></a>
+        {% for label, status in quick.items() %}
+        <a href="{{ url_for('carrel.library_page', **scope_link(status)) }}" class="{{ 'active' if not scoped and filters.status == status }}">{{ label }} <span class="meta">{{ "{:,}".format(quick_counts[status]) }}</span></a>
+        {% endfor %}
+        {% else %}
+        <a href="/">All items</a>
+        {% for label, status in nav_quick.items() %}<a href="/?status={{ status|urlencode }}">{{ label }}</a>{% endfor %}
+        {% endif %}
+        {% set icons = {
+          "added": '<path d="M28 19L14.83 19 17.41 16.41 16 15 11 20 16 25 17.41 23.59 14.83 21 28 21 28 19z"/><path d="M24,14V10a1,1,0,0,0-.29-.71l-7-7A1,1,0,0,0,16,2H6A2,2,0,0,0,4,4V28a2,2,0,0,0,2,2H22a2,2,0,0,0,2-2V26H22v2H6V4h8v6a2,2,0,0,0,2,2h6v2Zm-8-4V4.41L21.59,10Z"/>',
+          "transcribed": '<path d="M22 27.18L19.41 24.59 18 26 22 30 30 22 28.59 20.59 22 27.18z"/><path d="M15,28H8V4h8v6a2.0058,2.0058,0,0,0,2,2h6v6h2V10a.9092.9092,0,0,0-.3-.7l-7-7A.9087.9087,0,0,0,18,2H8A2.0058,2.0058,0,0,0,6,4V28a2.0058,2.0058,0,0,0,2,2h7ZM18,4.4,23.6,10H18Z"/>',
+        } %}{# Carbon icons (IBM, Apache 2.0): document--import, document--tasks #}
+        <h4>Last {{ nav_recent_days }} days</h4>
+        {% for key, (label, _cond, _when) in nav_views.items() %}
+        <a href="{{ url_for('carrel.library_page', **(dict(query, recent=key, sort='') if on_library else {'recent': key})) }}" class="view {{ 'active' if on_library and filters.recent == key }}"
+           title="{{ label }} in the last {{ nav_recent_days }} days, newest first{{ ' (by an LLM)' if key == 'transcribed' }}">
+          <span><svg class="icon" viewBox="0 0 32 32" aria-hidden="true">{{ icons[key]|safe }}</svg>{{ label }}</span>
+          {% if on_library %}<span class="meta">{{ view_counts[key] }}</span>{% endif %}</a>
+        {% endfor %}
+        <h4>Lists</h4>
+        {% if on_library %}
+        {% for l in lists %}
+        <a href="{{ url_for('carrel.library_page', **dict(query, list=l.name)) }}" class="{{ 'active' if filters.list == l.name }}">{{ l.name }} <span class="meta">{{ l.n }}</span></a>
+        {% else %}
+        <p class="meta">None yet. Check items, then use “Add to list”.</p>
+        {% endfor %}
+        {% else %}
+        {% for name in nav_lists %}<a href="{{ url_for('carrel.library_page', list=name) }}">{{ name }}</a>{% else %}<p class="meta">None yet.</p>{% endfor %}
+        {% endif %}
+      </section>
+      <section class="nav-index">
+        <h3>Index</h3>
+        <a href="/entities">Entities</a>
+        <a href="/entities/duplicates">Duplicates</a>
+      </section>
+      <section class="nav-analytics">
+        <h3>Analytics</h3>
+        <a href="/analysis/network">Correspondence network</a>
+        <a href="/analysis/people">People mentioned together</a>
+        <a href="/analysis/organizations">People and organizations</a>
+        <a href="/analysis/terms">Terms over time</a>
+        <a href="/analysis/places">Places</a>
+        <a href="/analysis/topics">Topics (prototype)</a>
+        <a href="/analysis">All views</a>
+      </section>
+    </nav>
+  </aside>
+  <script>
+    // The theme button cycles system → light → dark.
+    (() => {
+      const button = document.getElementById("theme-button"), next = {system: "light", light: "dark", dark: ""};
+      const show = () => {
+        const choice = document.documentElement.dataset.themeChoice;
+        button.textContent = {system: "◐", light: "☀", dark: "☾"}[choice];
+        button.title = button.ariaLabel = `Theme: ${choice} (click for ${next[choice] || "system"})`;
+      };
+      button.addEventListener("click", () => { setTheme(next[document.documentElement.dataset.themeChoice]); show(); });
+      show();
+    })();
+  </script>
+  <script>
+    // Jump to (issue #38): / or ⌘K focuses the box; ↑/↓ pick a match, Enter opens it (else searches the Library), Esc closes.
+    (() => {
+      const box = document.getElementById("jump"), results = document.getElementById("jump-results");
+      const options = () => [...results.querySelectorAll("[role=option]")];
+      let active = -1;
+      const mark = i => { active = i; options().forEach((o, n) => o.classList.toggle("active", n === i)); options()[i]?.scrollIntoView({block: "nearest"}); };
+      const close = () => { results.innerHTML = ""; active = -1; };
+      // Enter opens the first match only while the matches shown are for what's in the box: text typed since
+      // has none yet (and an older answer can still arrive), so until its own come Enter searches the Library.
+      const current = () => results.querySelector("[role=listbox]")?.dataset.q === box.value.trim();
+      results.addEventListener("htmx:afterSwap", () => mark(current() ? 0 : -1));
+      box.addEventListener("input", () => mark(-1));
+      box.addEventListener("keydown", e => {
+        const n = options().length;
+        if (e.key === "ArrowDown" && n) { e.preventDefault(); mark((active + 1) % n); }
+        else if (e.key === "ArrowUp" && n) { e.preventDefault(); mark((active - 1 + n) % n); }
+        else if (e.key === "Enter" && options()[active]) { e.preventDefault(); location = options()[active].href; }
+        else if (e.key === "Escape") { close(); box.blur(); }
+      });
+      box.addEventListener("blur", () => setTimeout(close, 150));  // after a click on a match lands
+      addEventListener("keydown", e => {
+        if (e.defaultPrevented) return;  // the key was taken already: in the notes editor ⌘K makes a link
+        const typing = e.target.closest("input, textarea, select, [contenteditable]");
+        if ((e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) || (e.key === "k" && (e.metaKey || e.ctrlKey))) {
+          e.preventDefault(); box.focus(); box.select();
+        }
+      });
+    })();
+  </script>
+  <main>
+    <div id="paused-banner">{% if paused %}<p class="banner">Queue paused: {{ paused }} <a href="/activity">Resume on the Transcription page</a></p>{% endif %}</div>
+    <div id="flashes">{% with messages = get_flashed_messages() %}{% for m in messages %}<p class="flash">{{ m }}</p>{% endfor %}{% endwith %}</div>
+    {% block main %}{% endblock %}
+  </main>
+  </div>
+  <script>
+    // An htmx post that fails (409 while a job runs, or a server error) says why instead of doing nothing:
+    // a notice at the top of the page, wherever the page is scrolled; click it, or wait, and it goes.
+    const notice = text => {
+      const p = Object.assign(document.createElement("p"), {className: "flash error", textContent: text, title: "Dismiss"});
+      p.setAttribute("role", "alert");
+      p.onclick = () => p.remove();
+      document.getElementById("flashes").append(p);
+      setTimeout(() => p.remove(), 12000);
+    };
+    document.addEventListener("htmx:responseError", e => {
+      const text = e.detail.xhr.responseText;
+      notice(text && !text.trimStart().startsWith("<") ? text : `That didn't save (error ${e.detail.xhr.status}).`);
+    });
+    document.addEventListener("htmx:sendError", () => notice("That didn't save: Carrel isn't responding."));
+  </script>
+  <script>
+    // The toggle stays at the top left. While the sidebar is hidden, the pointer at the window's left edge (or
+    // on the toggle) shows it over the page until the pointer leaves it; a click on the toggle keeps it open.
+    {
+      const root = document.documentElement, nav = document.querySelector(".app-nav"), toggle = document.querySelector(".nav-toggle");
+      const peek = on => root.classList.toggle("nav-peek", on && root.classList.contains("nav-hidden"));
+      toggle.addEventListener("click", () => { peek(false); toggleNav(); });
+      toggle.addEventListener("mouseenter", () => peek(true));
+      addEventListener("mousemove", e => { if (e.clientX < 12) peek(true); });
+      nav.addEventListener("mouseleave", e => { if (e.relatedTarget !== toggle) peek(false); });
+      document.documentElement.addEventListener("mouseleave", () => peek(false));
+    }
+    // Single-key shortcuts: [ toggles the sidebar; a link marked data-key="j" (or "k") is followed when that key is
+    // pressed outside a text field.
+    addEventListener("keydown", e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.target.closest("input, textarea, select, [contenteditable]")) return;
+      if (e.key === "[") return toggleNav();
+      document.querySelector(`a[data-key="${e.key}"]`)?.click();
+    });
+  </script>
+</body>
+</html>

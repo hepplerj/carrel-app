@@ -1,0 +1,38 @@
+{# Bulk-run review: opened in place over the Library by the two bulk transcribe buttons. #}
+<dialog open id="review" onkeydown="if (event.key === 'Escape') this.remove()">
+  <article>
+    {% set n = plan.ready|length %}
+    <header><strong>{% if n %}Transcribe {{ n }} item{{ "s" if n != 1 }}{% else %}Nothing to transcribe{% endif %}</strong></header>
+    <form hx-post="{{ url_for('carrel.transcribe_queue') }}">
+      {% for i in plan.ready %}<input type="hidden" name="item_id" value="{{ i }}">{% endfor %}
+      {% for i in plan.partial %}<input type="hidden" name="partial_id" value="{{ i }}">{% endfor %}
+      {% if not chosen %}<p>Check some items first.</p>
+      {% else %}
+      <p>{{ n }} item{{ "s" if n != 1 }}, <span class="num">{{ "{:,}".format(plan.pages) }}</span> page{{ "s" if plan.pages != 1 }}.
+        {% if plan.skipped %}<br><span class="meta">Skipping {% for why, count in plan.skipped.items() %}{{ count }} {{ why }}{{ "; " if not loop.last }}{% endfor %}.</span>{% endif %}</p>
+      {% endif %}
+      {% if n %}
+      {% if plan.partial %}
+      <fieldset>
+        <legend>Pages</legend>
+        <label><input type="radio" name="pages" value="all" checked> Every page</label>
+        <label><input type="radio" name="pages" value="declined"> Only the {{ plan.declined }} declined page{{ "s" if plan.declined != 1 }}
+          in {{ plan.partial|length }} partial item{{ "s" if plan.partial|length != 1 }}</label>
+      </fieldset>
+      {% endif %}
+      <fieldset class="models">
+        <legend>Transcribe with</legend>
+        {% for id, (label, _) in transcribers.items() %}
+        <label><input type="radio" name="model" value="{{ id }}" {{ "checked" if id == default_model or (loop.first and default_model not in transcribers) }}>
+          {{ label }} <span class="meta num">~${{ "%.2f"|format(costs[id][0]) }}{% if plan.partial %} · declined only ~${{ "%.2f"|format(costs[id][1]) }}{% endif %}</span></label>
+        {% endfor %}
+        <small class="meta">Estimates; the Transcription page's spend table shows what runs actually cost.</small>
+      </fieldset>
+      {% endif %}
+      <footer>
+        <button type="button" class="secondary" onclick="this.closest('dialog').remove()">{{ "Cancel" if n else "Close" }}</button>
+        {% if n %}<button>Queue</button>{% endif %}
+      </footer>
+    </form>
+  </article>
+</dialog>

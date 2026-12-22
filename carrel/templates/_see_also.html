@@ -1,0 +1,17 @@
+{% if found.error %}
+<p class="meta">{{ found.error }}</p>
+{% elif not found.results %}
+<p class="meta">Nothing close.</p>
+{% else %}
+<p class="meta">What your notes put near this one: sources and analysis notes, by closeness in meaning between their vault notes (<code>just see-also</code>).</p>
+<ul class="see-also">
+  {% for r in found.results %}
+  <li>
+    <span class="num meta" title="similarity">{{ "%.2f"|format(r.score) }}</span>
+    {% if r.id %}<a href="{{ url_for('carrel.item_page', item_id=r.id) }}">{{ r.title }}</a> <span class="meta">{{ (r.date or "")[:10] }}{% if r.transcription == "not transcribed" %} · not transcribed{% endif %}</span>
+    {% else %}<span class="badge">note</span> {{ r.note }}{% endif %}
+    <blockquote class="meta">{{ r.passage|truncate(220) }}</blockquote>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

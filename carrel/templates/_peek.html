@@ -1,0 +1,32 @@
+{# The Library's details column for one item (GET /items/<id>/peek). #}
+<header>
+  <a href="{{ url_for('carrel.item_page', item_id=row.id, **item_query) }}"><strong>{{ display_title(row) }}</strong></a>
+  <button type="button" class="outline secondary peek-close" aria-label="Close">×</button>
+</header>
+<p class="peek-line">{% include "_badge.html" %} <span class="num">{{ row.date or "Undated" }}</span>{% if row.doc_type %} · {{ row.doc_type }}{% endif %}{% if row.npages %} · <span class="num">{{ row.npages }}</span> page{{ "s" if row.npages > 1 }}{% endif %}</p>
+{% if page_ids %}
+<a class="peek-pages" href="{{ url_for('carrel.item_page', item_id=row.id, **item_query) }}" tabindex="-1">
+  {% for pid in page_ids %}<img loading="lazy" alt="" src="{{ url_for('carrel.thumb', page_id=pid) }}">{% endfor %}
+</a>
+{% endif %}
+{% if row.summary %}<p class="peek-summary">{{ row.summary }}</p>{% endif %}
+<dl class="peek-fields">
+  {% for label, value in [("Archive", row.archive), ("Collection", row.collection), ("Publisher", row.publisher)] if value %}
+  <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+  {% endfor %}
+  {% set where = [row.box, row.folder, row.page]|select|list %}
+  {% if where %}<div><dt>Box / folder{{ " / page" if row.page }}</dt><dd>{{ row.box or "—" }} / {{ row.folder or "—" }}{% if row.page %} / {{ row.page }}{% endif %}</dd></div>{% endif %}
+  {% for label, value in [("Creator", row.creator), ("Recipient", row.recipient)] if value %}
+  <div class="wide"><dt>{{ label }}</dt><dd class="tag-list">{% for name in split_names(value) %}
+    {% if label == "Creator" %}<a class="tag" href="{{ url_for('carrel.library_page', creator=name) }}">{{ name }}</a>{% else %}<span class="tag">{{ name }}</span>{% endif %}
+  {% endfor %}</dd></div>
+  {% endfor %}
+  {% for kind, group in item_entities|groupby("kind") %}
+  <div class="wide"><dt>{{ kind_labels.get(kind, kind|capitalize) }}</dt>
+  <dd class="tag-list">{% for e in group %}<a class="tag" href="{{ url_for('carrel.library_page', entity=e.id) }}">{{ e.name }}</a>{% endfor %}</dd></div>
+  {% endfor %}
+  {% if lists %}<div class="wide"><dt>Lists</dt><dd class="tag-list">{% for l in lists %}<a class="tag" href="{{ url_for('carrel.library_page', list=l) }}">{{ l }}</a>{% endfor %}</dd></div>{% endif %}
+  {% if row.vault_filename %}<div class="wide"><dt>Vault</dt><dd>{{ row.vault_filename }}</dd></div>{% endif %}
+</dl>
+<p><a href="{{ url_for('carrel.item_page', item_id=row.id, **item_query) }}">Open item →</a></p>
+<p class="meta"><kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>Esc</kbd> close</p>

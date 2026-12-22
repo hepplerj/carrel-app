@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% set heading = "People mentioned with organizations" if orgs else "People mentioned together" %}
+{% set page = "carrel.org_comentions_page" if orgs else "carrel.comentions_page" %}
+{% set export = "carrel.org_comentions_export" if orgs else "carrel.comentions_export" %}
+{% block title %}{{ heading }} · Carrel{% endblock %}
+{% block main %}
+<h1>{{ heading }}</h1>
+<form class="filters" method="get" action="{{ url_for(page) }}">
+  <label class="inline-field">{{ "Person or organization" if orgs else "Person" }} <input type="text" name="person" value="{{ focus }}" list="people" placeholder="Anyone" autocomplete="off"></label>
+  <datalist id="people">{% for p in people %}<option value="{{ p }}">{% endfor %}</datalist>
+  <label class="inline-field">From <input type="number" name="from" value="{{ start }}" min="{{ lo }}" max="{{ hi }}"></label>
+  <label class="inline-field">to <input type="number" name="to" value="{{ end }}" min="{{ lo }}" max="{{ hi }}"></label>
+  <label class="inline-field">at least <input type="number" name="min" value="{{ min_shared }}" min="1"> shared documents</label>
+  <button>Update</button>
+</form>
+<p class="meta">
+  {% if focus and not net.focus %}Nobody called “{{ focus }}” appears in documents in this range.
+  {% elif orgs and net.focus %}{% set k = net.nodes|length - 1 %}<strong>{{ net.focus }}</strong> and the {{ k }} {{ "person or organization" if k == 1 else "people and organizations" }} sharing at least {{ min_shared }} document{{ "s" if min_shared != 1 }} with them, and how those connect ({{ net.documents }} documents).
+  {% elif net.focus %}{% set k = net.nodes|length - 1 %}<strong>{{ net.focus }}</strong> and the {{ k }} {{ "person who shares" if k == 1 else "people who share" }} at least {{ min_shared }} document{{ "s" if min_shared != 1 }} with them, and how those people connect ({{ net.documents }} documents).
+  {% elif orgs %}{{ net.nodes|selectattr("kind", "eq", "person")|list|length }} people and {{ net.nodes|selectattr("kind", "eq", "organization")|list|length }} organizations sharing at least {{ min_shared }} documents{% if net.capped %} (the {{ net.links|length }} strongest links only; raise the minimum or pick a name){% endif %}.
+  {% else %}{{ net.nodes|length }} people who share at least {{ min_shared }} documents with someone{% if net.capped %} (the {{ net.links|length }} strongest links only; raise the minimum or pick a person){% endif %}.{% endif %}
+  {% if orgs %}Lines join a person (grey) to an organization (teal) in the same documents; a person is in a document as its author or recipient or as a name linked to it, an organization as a name linked to it.
+  Lines are thicker for more shared documents, and dashed where the names were suggested by an LLM and not yet confirmed.
+  {% else %}A person is in a document as its author or recipient or as a name linked to it; lines are thicker for more shared documents, and dashed where those people were suggested by an LLM and not yet confirmed.{% endif %}
+  Hover to focus, click to list documents, drag to rearrange, scroll to zoom.</p>
+<p class="meta">Export (undirected):
+  <a href="{{ url_for(export, fmt='csv', **query) }}">CSV edge list</a> ·
+  <a href="{{ url_for(export, fmt='gexf', **query) }}">GEXF for Gephi</a> ·
+  <a href="{{ url_for(export, fmt='json', **query) }}">JSON (nodes and links, with each document's id, title and date)</a></p>
+<p class="network-controls meta">
+  <label class="inline-field">Line length <input type="range" id="f-distance" min="10" max="250"></label>
+  <label class="inline-field">Repulsion <input type="range" id="f-charge" min="0" max="600"></label>
+  <label class="inline-field">Labels <input type="range" id="f-labels" min="0"> <output id="f-labels-n"></output></label>
+  <button type="button" class="secondary" id="f-reset">Reset layout</button></p>
+<div class="network">
+  <svg id="network" class="people" role="img" aria-label="{{ heading }}"></svg>
+  <aside id="network-detail" class="meta">Click a person or a line.</aside>
+</div>
+
+<script src="{{ url_for('static', filename='d3.min.js') }}"></script>
+<script>
+  const net = {{ net|tojson }};
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]);
+  const listDocs = (heading, docs) => {
+    const seen = new Map(docs.map(d => [d.id, d]));
+    document.getElementById("network-detail").innerHTML = `<strong>${esc(heading)}</strong><ul>` +
+      [...seen.values()].sort((a, b) => String(a.date).localeCompare(String(b.date)))
+        .map(d => `<li><a href="/items/${d.id}">${esc(d.title || "Untitled")}</a> <span class="meta">${esc(d.date)}</span></li>`).join("") + "</ul>";
+  };
+  const focusUrl = name => { const u = new URL(location.href); u.searchParams.set("person", name); u.searchParams.delete("min"); return u; };
+
+  (() => {
+    const svg = d3.select("#network"), box = svg.node().getBoundingClientRect(), w = box.width, h = box.height;
+    if (!net.nodes.length) { svg.append("text").attr("x", 20).attr("y", 30).text("Nobody shares enough documents here; lower the minimum."); return; }
+    const links = net.links.map(l => ({...l})), nodes = net.nodes.map(n => ({...n}));
+    nodes.filter(n => n.focus).forEach(n => { n.fx = w / 2; n.fy = h / 2; });  // the person in focus holds the middle
+    const size = n => 3 + Math.sqrt(n.documents) * 1.5;
+    const neighbors = new Map(nodes.map(n => [n.id, new Set([n.id])]));
+    links.forEach(l => { neighbors.get(l.source).add(l.target); neighbors.get(l.target).add(l.source); });
+
+    const g = svg.append("g");
+    let moved = false;  // once you've zoomed or panned, the layout no longer refits itself
+    const zoom = d3.zoom().scaleExtent([0.1, 6]).on("zoom", e => { if (e.sourceEvent) moved = true; g.attr("transform", e.transform); });
+    svg.call(zoom);
+    const link = g.append("g").selectAll("line").data(links).join("line").attr("class", "link")
+      .attr("stroke-width", l => Math.min(0.8 + Math.sqrt(l.weight), 6))
+      .attr("stroke-dasharray", l => l.confirmed ? null : "3 3")
+      .on("click", (e, l) => listDocs(`${l.source.id} and ${l.target.id}: ${l.weight} documents`, l.docs));
+    link.append("title").text(l => `${l.source} and ${l.target}: ${l.weight} documents`);
+    const node = g.append("g").selectAll("g").data(nodes).join("g").attr("class", n => "node" + (n.focus ? " centre" : "") + (n.kind === "organization" ? " org" : ""))
+      .on("mouseenter", (e, n) => focus(n.id)).on("mouseleave", () => focus(null))
+      .on("click", (e, n) => {
+        listDocs(`${n.id}: in ${n.documents} documents; shared here:`,
+                 links.filter(l => l.source.id === n.id || l.target.id === n.id).flatMap(l => l.docs));
+        const a = document.createElement("p");
+        a.innerHTML = n.focus ? "" : `<a href="${focusUrl(n.id)}">Focus on ${esc(n.id)} →</a>`;
+        document.getElementById("network-detail").prepend(a);
+      })
+      .call(d3.drag().on("start", (e, d) => { if (!e.active) sim.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+                     .on("drag", (e, d) => { d.fx = e.x; d.fy = e.y; })
+                     .on("end", (e, d) => { if (!e.active) sim.alphaTarget(0); if (!d.focus) d.fx = d.fy = null; }));
+    node.append("circle").attr("r", size);
+    const label = node.append("text").attr("dx", n => size(n) + 3).attr("dy", "0.35em").text(n => n.id);
+    const showLabels = count => {  // the most-mentioned names first (nodes come sorted by documents)
+      const shown = new Set(nodes.slice(0, count).map(n => n.id));
+      label.classed("hidden-label", n => !shown.has(n.id) && !n.focus);
+      document.getElementById("f-labels-n").textContent = count;
+    };
+    node.append("title").text(n => `${n.id}: in ${n.documents} documents`);
+
+    function focus(id) {  // fade everyone not sharing a document with this person
+      const near = id ? neighbors.get(id) : null;
+      node.classed("faded", n => near && !near.has(n.id)).classed("focus", n => near && near.has(n.id));
+      link.classed("faded", l => near && l.source.id !== id && l.target.id !== id);
+    }
+    // People and organizations: a few hubs hold most links, so spread it further than people alone.
+    const spread = {{ "true" if orgs else "false" }} ? {distance: 70, charge: -140, pull: 0.06, gap: 6}
+                                                      : {distance: 60, charge: -60, pull: 0.07, gap: 2};
+    const sim = d3.forceSimulation(nodes)
+      .force("link", d3.forceLink(links).id(n => n.id).distance(spread.distance))
+      .force("charge", d3.forceManyBody().strength(spread.charge).distanceMax(250))
+      .force("center", d3.forceCenter(w / 2, h / 2))
+      .force("x", d3.forceX(w / 2).strength(spread.pull))
+      .force("y", d3.forceY(h / 2).strength(spread.pull))
+      .force("collide", d3.forceCollide().radius(n => size(n) + spread.gap))
+      .on("tick", () => {
+        link.attr("x1", l => l.source.x).attr("y1", l => l.source.y).attr("x2", l => l.target.x).attr("y2", l => l.target.y);
+        node.attr("transform", n => `translate(${n.x},${n.y})`);
+      })
+      .on("end", () => {  // fit the settled layout in the frame
+        if (moved) return;
+        const b = g.node().getBBox(), k = Math.min(1, 0.95 * Math.min(w / b.width, h / b.height));
+        svg.transition().duration(400).call(zoom.transform,
+          d3.zoomIdentity.translate(w / 2, h / 2).scale(k).translate(-(b.x + b.width / 2), -(b.y + b.height / 2)));
+      });
+
+    // Sliders: change the forces live, then refit once the layout settles again.
+    const sliders = {distance: document.getElementById("f-distance"), charge: document.getElementById("f-charge"),
+                     labels: document.getElementById("f-labels")};
+    sliders.labels.max = nodes.length;
+    const reheat = () => { moved = false; sim.alpha(0.6).restart(); };
+    const set = (distance, charge, labels) => {
+      sliders.distance.value = distance; sliders.charge.value = charge; sliders.labels.value = labels;
+      sim.force("link").distance(distance); sim.force("charge").strength(-charge); showLabels(labels);
+    };
+    sliders.distance.oninput = () => { sim.force("link").distance(+sliders.distance.value); reheat(); };
+    sliders.charge.oninput = () => { sim.force("charge").strength(-sliders.charge.value); reheat(); };
+    sliders.labels.oninput = () => showLabels(+sliders.labels.value);
+    document.getElementById("f-reset").onclick = () => { set(spread.distance, -spread.charge, Math.min(30, nodes.length)); reheat(); };
+    set(spread.distance, -spread.charge, Math.min(30, nodes.length));
+  })();
+</script>
+{% endblock %}

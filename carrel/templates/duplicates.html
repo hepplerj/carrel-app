@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Duplicates · Carrel{% endblock %}
+{% block main %}
+<h1>Possible duplicates</h1>
+<nav class="row">{% for k in kinds %}<a href="{{ url_for('carrel.duplicates_page', kind=k) }}" class="{{ 'active' if variant_kind == k }}">{{ k }}</a> {% endfor %}</nav>
+<p class="meta num">{{ variant_groups|length }}{{ "+" if variant_groups|length >= 60 }} groups of {{ variant_kind }} names</p>
+<p class="meta">Names that look like the same {{ variant_kind }}{% if variant_kind == "person" %}, from people and from letters' senders and recipients{% endif %}. Choose the name to keep, untick any that don't belong, and merge: the others become aliases{% if variant_kind == "person" %} and senders and recipients are rewritten{% endif %}. Or delete the ticked names outright, removing them from every document. A backup is made first.</p>
+{% for group in variant_groups %}
+<form method="post" action="{{ url_for('carrel.merge_variants') }}" class="variant-group">
+  <input type="hidden" name="kind" value="{{ variant_kind }}">
+  {% set g = loop.index %}
+  {% for name, n in group %}
+  <label><input type="radio" name="keep" value="{{ name }}" {{ "checked" if loop.first }} aria-label="Keep {{ name }}">
+    <input type="checkbox" name="names" value="{{ name }}" checked aria-label="Include {{ name }}">
+    {{ name }} <span class="meta">{{ n }}</span></label>
+  {% endfor %}
+  <span class="group-actions"><button class="outline">Merge</button>
+  <button class="outline secondary" formaction="{{ url_for('carrel.delete_variants') }}"
+          onclick="const n = this.form.querySelectorAll('input[name=names]:checked').length; return n > 0 && confirm('Delete the ' + n + ' ticked name' + (n === 1 ? '' : 's') + ' from every document they are linked to? A backup is made first.')">Delete</button></span>
+</form>
+{% else %}<p class="meta">No likely duplicates found.</p>{% endfor %}
+{% endblock %}

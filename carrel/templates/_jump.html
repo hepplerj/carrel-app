@@ -1,0 +1,16 @@
+{# Matches for the header's Jump to box (GET /jump?q=). #}
+{% if q %}
+{% set kinds = {"person": "Person", "organization": "Organization", "place": "Place", "theme": "Theme"} %}
+<ul role="listbox" aria-label="Matches" data-q="{{ q }}">
+  {% for row in found["items"] %}
+  <li><a role="option" href="{{ url_for('carrel.item_page', item_id=row.id) }}"><span>{{ display_title(row) }}</span><span class="meta num">#{{ row.id }}{% if row.date %} · {{ row.date }}{% endif %}</span></a></li>
+  {% endfor %}
+  {% for e in found["entities"] %}
+  <li><a role="option" href="{{ url_for('carrel.library_page', entity=e.id) }}"><span>{{ e.name }}</span><span class="meta">{{ kinds[e.kind] }} · <span class="num">{{ e.n }}</span></span></a></li>
+  {% endfor %}
+  {% for l in found["lists"] %}
+  <li><a role="option" href="{{ url_for('carrel.library_page', list=l.name) }}"><span>{{ l.name }}</span><span class="meta">List · <span class="num">{{ l.n }}</span></span></a></li>
+  {% endfor %}
+  <li><a role="option" href="{{ url_for('carrel.library_page', q=q) }}"><span>Search the Library for “{{ q }}”</span><span class="meta">Enter</span></a></li>
+</ul>
+{% endif %}

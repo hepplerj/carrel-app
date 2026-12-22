@@ -1,0 +1,68 @@
+{# The page viewer: zoom, page strip and regions. Shared by the item and review pages. #}
+  <section class="viewer" id="viewer">
+    {% if unusable %}
+    <div class="notice error">
+      <p>Some page files can't be read, so this item can't be transcribed yet:</p>
+      <ul>{% for path, state in unusable %}<li>{{ path or "(no path)" }}{% if state == "icloud" %} <span class="meta">downloading from iCloud</span>{% endif %}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+    {% if pages %}
+    {% set current_page = pages[page_index] %}
+    {% set full_url = url_for('carrel.full_page', page_id=current_page.id) %}
+    <div class="controls">
+      <span class="btn-group">
+        <button type="button" class="outline secondary" id="prev" aria-label="Previous page">‹</button>
+        <span id="pos" class="group-label">Page {{ page_index + 1 }} of {{ pages|length }}</span>
+        <button type="button" class="outline secondary" id="next" aria-label="Next page">›</button>
+      </span>
+      <span class="btn-group">
+        <button type="button" class="outline secondary" id="zoom-out" aria-label="Zoom out">−</button>
+        <button type="button" class="outline secondary" id="zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" class="outline secondary" id="zoom-reset" title="Fit the page in the frame">Fit</button>
+      </span>
+      <span class="spacer"></span>
+      <button type="button" id="select-region" class="outline secondary" {% if busy %}disabled title="Locked while a transcription job runs"{% endif %}>Select region</button>
+      <a id="full" role="button" class="outline secondary" href="{{ full_url }}" target="_blank">Full size ↗</a>
+    </div>
+    <div class="controls page-actions">
+    {% if pages|length > 1 %}
+    <form id="split-page" method="post" action="{{ url_for('carrel.split_page', item_id=item.id) }}"
+          onsubmit="return confirm('Move this page into a new item of its own? It keeps the source details (paper, date, page, collection) but starts untitled; this item keeps its other pages.')">
+      <input type="hidden" name="page_id" value="{{ current_page.id }}">
+      <button class="outline secondary" {% if busy %}disabled title="Locked while a transcription job runs"{% else %}title="Move this page into a new item of its own"{% endif %}>Split off as new item</button>
+    </form>
+    {% endif %}
+    {% if item is defined %}
+    <form id="skip-page" method="post" action="{{ url_for('carrel.skip_page', item_id=item.id, page_id=current_page.id) }}"
+          data-action="{{ url_for('carrel.skip_page', item_id=item.id, page_id=0) }}">
+      <input type="hidden" name="skip" value="{{ 0 if current_page.skip else 1 }}">
+      <span class="skip-note" {% if not current_page.skip %}hidden{% endif %}>This page is skipped when transcribing.</span>
+      <button class="outline secondary" {% if busy %}disabled title="Locked while a transcription job runs"{% else %}title="Leave this page out of transcription; the photo stays in the item"{% endif %}>{{ "Include this page" if current_page.skip else "Skip this page" }}</button>
+    </form>
+    {% endif %}
+    </div>
+    <form class="controls" id="region-bar" method="post" hidden>
+      {% for k in "xywh" %}<input type="hidden" name="{{ k }}">{% endfor %}
+      <span class="meta">Drag to draw a region.</span>
+      <span data-for="source">
+        <button data-url="cut" data-needs-region>Save as new article</button>
+        {% if articles %}
+        <select name="article" aria-label="Article">{% for a in articles %}<option value="{{ a.id }}">{{ a.title or "Untitled article" }} (#{{ a.id }}{% if a.page %}, p. {{ a.page }}{% endif %})</option>{% endfor %}</select>
+        <button data-url="cut" data-add data-needs-region>Add to article</button>
+        {% endif %}
+      </span>
+      <span data-for="piece">
+        <button data-url="adjust" data-needs-region>Save region</button>
+        <button data-url="remove" class="secondary">Remove region</button>
+      </span>
+      <button type="button" id="region-cancel" class="outline">Cancel</button>
+    </form>
+    <div class="frame">
+      <img class="page" id="page-img" alt="Page {{ page_index + 1 }}" src="{{ full_url }}">
+      <div class="regions" id="regions"></div>
+    </div>
+    <div class="strip">
+      {% for p in pages %}<a href="{{ url_for('carrel.item_page', item_id=item.id, page=loop.index, **filter_query) }}" data-full="{{ url_for('carrel.full_page', page_id=p.id) }}" data-page-id="{{ p.id }}" data-skip="{{ p.skip }}" data-regions='{{ regions[loop.index0]|tojson }}' class="{{ 'current' if loop.index0 == page_index }}{{ ' skipped' if p.skip }}"{% if p.skip %} title="Skipped when transcribing"{% endif %}><img loading="lazy" alt="Page {{ loop.index }}" src="{{ url_for('carrel.thumb', page_id=p.id) }}"><span class="page-no" aria-hidden="true">{{ loop.index }}</span></a>{% endfor %}
+    </div>
+    {% else %}<p class="meta">No pages.</p>{% endif %}
+  </section>

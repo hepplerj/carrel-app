@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Upkeep · Carrel{% endblock %}
+{% block main %}
+<h1>Upkeep</h1>
+<h2>Import from Tropy</h2>
+<form method="post" action="{{ url_for('carrel.import_upload') }}" enctype="multipart/form-data" class="row">
+  <input type="file" name="export" accept=".json,application/json" required aria-label="Tropy JSON-LD export">
+  <button>Import</button>
+  <span class="meta">In Tropy: select items, File › Export › JSON-LD. Only new items are added.</span>
+</form>
+
+<h2>Missing files</h2>
+<p>{% if missing %}<a href="/?status=missing%20files">{{ missing }} item{{ "s" if missing != 1 }}</a> with missing files.{% else %}No items with missing files.{% endif %}</p>
+<form method="post" action="{{ url_for('carrel.relink') }}" class="row">
+  <button>Re-link missing files</button>
+  <span class="meta">Looks for moved photos under the configured photo folders.</span>
+</form>
+
+<h2>Rename a value everywhere</h2>
+<p class="meta">Fix a spelling of an archive, collection, publication or type on every item that uses it, e.g. one of the ways UNLV is written. Backs up first; sent items are rewritten in the vault.</p>
+<form method="post" action="{{ url_for('carrel.rename_value') }}" class="row rename-value">
+  <select name="old" required aria-label="Value to rename">
+    <option value="">Choose a value…</option>
+    {% set labels = {"doc_type": "Type", "archive": "Archive", "collection": "Collection", "publisher": "Publication"} %}
+    {% for f, values in field_values.items() %}<optgroup label="{{ labels[f] }}">
+      {% for v, n in values %}<option value="{{ f }}:{{ v }}">{{ v }} ({{ n }})</option>{% endfor %}
+    </optgroup>{% endfor %}
+  </select>
+  <input name="new" required list="rename-values" autocomplete="off" placeholder="New name, or another value to merge into" aria-label="New name">
+  <datalist id="rename-values">{% for f, values in field_values.items() %}{% for v, n in values %}<option value="{{ v }}">{% endfor %}{% endfor %}</datalist>
+  <button>Rename</button>
+</form>
+
+{% if lists %}
+<h2>Rename a list</h2>
+<p class="meta">Give a list a new name, or type another list's name to merge the two. Backs up first.</p>
+<form method="post" action="{{ url_for('carrel.rename_list') }}" class="row rename-value">
+  <select name="old" required aria-label="List to rename">
+    <option value="">Choose a list…</option>
+    {% for l in lists %}<option value="{{ l.name }}">{{ l.name }} ({{ l.n }})</option>{% endfor %}
+  </select>
+  <input name="new" required list="rename-lists" autocomplete="off" placeholder="New name, or another list to merge into" aria-label="New list name">
+  <datalist id="rename-lists">{% for l in lists %}<option value="{{ l.name }}">{% endfor %}</datalist>
+  <button>Rename</button>
+</form>
+{% endif %}
+
+{% if conflict_items %}
+<h2 id="conflicts">Vault conflicts</h2>
+<p class="meta">These notes have a transcription or summary in Obsidian that differ from Carrel's: edited there since Carrel last wrote them, or, for an adopted note, written before Carrel had it. Keeping the vault's makes its transcription Carrel's newest version; Carrel's replaces only those sections. The rest of the note is never changed either way. Pick one for each note you want to settle, then Save (it backs up first); notes left unpicked stay here.</p>
+<form method="post" action="{{ url_for('carrel.resolve_conflicts') }}" class="conflicts" autocomplete="off">
+  <div class="row">
+    <button type="button" class="secondary outline" data-pick="keep-vault">Select all vault</button>
+    <button type="button" class="secondary outline" data-pick="overwrite">Select all Carrel</button>
+    <button type="button" class="secondary outline" data-pick="">Clear</button>
+    <span class="count"><span data-picked>0</span> of {{ conflict_items|length }} chosen</span>
+    <button>Save</button>
+  </div>
+  <table>
+    <thead><tr><th>Source</th><th>Keep</th></tr></thead>
+    <tbody>
+    {% for it in conflict_items %}
+    <tr>
+      <td><a href="/items/{{ it.id }}">{{ display_title(it) }}</a><div class="meta">#{{ it.id }} · {{ it.vault_filename }}</div></td>
+      <td class="choice">
+        <label><input type="radio" name="choice-{{ it.id }}" value="keep-vault"> Vault transcription</label>
+        <label><input type="radio" name="choice-{{ it.id }}" value="overwrite"> Carrel's</label>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</form>
+<script>
+(() => {
+  const form = document.querySelector("form.conflicts");
+  const count = () => form.querySelector("[data-picked]").textContent = form.querySelectorAll("input[type=radio]:checked").length;
+  form.addEventListener("change", count);
+  form.querySelectorAll("[data-pick]").forEach(button => button.addEventListener("click", () => {
+    form.querySelectorAll("input[type=radio]").forEach(r => r.checked = r.value === button.dataset.pick);
+    count();
+  }));
+})();
+</script>
+{% endif %}
+{% endblock %}

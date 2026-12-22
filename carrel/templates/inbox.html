@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Inbox · Carrel{% endblock %}
+{% block main %}
+<svg hidden><symbol id="folder-icon" viewBox="0 0 32 32"><path d="M11.17,6l3.42,3.41.58.59H28V26H4V6h7.17m0-2H4A2,2,0,0,0,2,6V26a2,2,0,0,0,2,2H28a2,2,0,0,0,2-2V10a2,2,0,0,0-2-2H16L12.59,4.59A2,2,0,0,0,11.17,4Z"/></symbol></svg>{# Carbon icon (IBM, Apache 2.0): folder #}
+<p class="meta"><a href="{{ url_for('carrel.inbox_page') }}">Inbox</a>
+  {%- for c in crumbs %} › {% if not loop.last %}<a href="{{ url_for('carrel.inbox_page', folder=crumbs[:loop.index]|join('/')) }}">{{ c }}</a>{% else %}{{ c }}{% endif %}{% endfor %}</p>
+<h1>{{ crumbs[-1] if crumbs else "Inbox" }}</h1>
+{% if not folder %}
+{% if config_file %}<p>No photo folders yet: set <code>photo_roots</code> in <code>{{ config_file }}</code> and restart Carrel.</p>{% endif %}
+<div class="inbox-home">
+  <section>
+    <p class="meta">File new scans in Finder as Archive / Collection / Box … / Folder …, then choose that
+    folder to group and import them. Files stay where you put them.</p>
+    <form method="post" action="{{ url_for('carrel.inbox_choose') }}">
+      <button>Choose in Finder…</button>
+    </form>
+    <details class="inbox-paste">
+      <summary>Paste a path instead</summary>
+      <form method="get" action="{{ url_for('carrel.inbox_page') }}" class="row inbox-path" role="search">
+        <input name="path" placeholder="Select the folder in Finder, ⌥⌘C, paste here" aria-label="Folder path" autocomplete="off" required>
+        <button class="outline">Go</button>
+      </form>
+    </details>
+  </section>
+  <section>
+    <h2>Recently imported</h2>
+    {% if recent %}
+    <table class="inbox-recent">
+      <thead><tr><th>Collection</th><th>Folder</th><th>Items</th><th>Last</th></tr></thead>
+      <tbody>{% for r in recent %}<tr>
+        <td><a href="{{ url_for('carrel.library_page', collection=r.collection) }}">{{ r.collection }}</a><br><span class="meta">{{ r.archive }}</span></td>
+        <td>{% if r.folder %}<a href="{{ url_for('carrel.inbox_page', folder=r.folder) }}">{{ r.folder.split("/")[2:]|join(" / ") or r.folder }}</a>{% endif %}</td>
+        <td class="num">{{ r.count }}</td><td class="date">{{ r.last[:16] }}</td>
+      </tr>{% endfor %}</tbody>
+    </table>
+    {% else %}
+    <p class="meta">Nothing imported through the Inbox yet.</p>
+    {% endif %}
+  </section>
+</div>
+{% set b = backlog %}
+<section class="inbox-backlog" id="backlog">
+  <h2>Not in Carrel yet</h2>
+  <p class="meta">{{ "{:,}".format(b.scans) }} scans in the photo folders · {{ "{:,}".format(b.in_carrel) }} in Carrel
+    ({{ "{:,}".format(b.noted) }} with notes) · {{ "{:,}".format(b.new) }} not yet{% if b.new %}, in
+    {{ b.folders|selectattr("new")|list|length }} folder{{ "s" if b.folders|selectattr("new")|list|length != 1 }}{% endif %}</p>
+  {% set waiting = b.folders|selectattr("new")|list %}
+  {% if waiting %}
+  <table class="inbox-recent">
+    <thead><tr><th>Folder</th><th class="num">New</th><th class="num">In Carrel</th><th class="num">With notes</th><th></th></tr></thead>
+    <tbody>{% for r in waiting %}<tr>
+      <td><a href="{{ url_for('carrel.inbox_page', folder=r.folder) }}">{{ r.folder.split("/")|join(" / ") or "(top folder)" }}</a></td>
+      <td class="num">{{ r.new }}</td><td class="num">{{ r.in_carrel }}</td><td class="num">{{ r.noted }}</td>
+      <td>{% if r.folder %}<form method="post" action="{{ url_for('carrel.inbox_skip') }}">
+        <input type="hidden" name="folder" value="{{ r.folder }}">
+        <button class="outline secondary small" title="Leave this folder and the folders in it out of the backlog">Skip</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table>
+  {% else %}
+  <p>Every scan in the photo folders is in Carrel.</p>
+  {% endif %}
+  {% if b.skips %}
+  <details>
+    <summary>Skipped ({{ b.skips|length }})</summary>
+    <ul class="inbox-folders">{% for f in b.skips %}<li>
+      <form method="post" action="{{ url_for('carrel.inbox_skip') }}" class="row">
+        <a href="{{ url_for('carrel.inbox_page', folder=f.folder) }}">{{ f.folder.split("/")|join(" / ") }}</a>
+        <span class="meta">{{ f.new }} not in Carrel</span>
+        <input type="hidden" name="folder" value="{{ f.folder }}"><input type="hidden" name="undo" value="1">
+        <button class="outline secondary small">Unskip</button>
+      </form></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+{% elif subfolders %}
+<ul class="inbox-folders">
+  {% for name in subfolders %}<li><a href="{{ url_for('carrel.inbox_page', folder=folder ~ '/' ~ name) }}"><svg class="icon" viewBox="0 0 32 32" aria-hidden="true"><use href="#folder-icon"/></svg>{{ name }}</a></li>{% endfor %}
+</ul>
+{% endif %}
+{% if folder and (files or not subfolders) %}
+<p class="meta" id="inbox-summary">{{ files|length }} new file{{ "s" if files|length != 1 }} in this folder</p>
+{% endif %}
+{% if files %}
+<div class="inbox">
+  <table class="inbox-table">
+    <thead><tr><th></th><th>File</th><th>Archive</th><th>Collection</th><th>Box</th><th>Folder</th></tr></thead>
+    <tbody>
+      {% for f in files %}
+      <tr data-path="{{ f.path }}" data-rel="{{ f.rel }}"{% if f.icloud or f.heic %} data-blocked="1"{% endif %}
+          {% for k, v in f.guess.items() %} data-{{ k }}="{{ v }}"{% endfor %}>
+        <td><img class="inbox-thumb" loading="lazy" alt="" src="{{ url_for('carrel.inbox_thumb', path=f.path) }}"></td>
+        <td class="name">{{ f.path.name }}{% if f.heic %}<br><span class="meta">export as JPEG from Photos</span>
+          {%- elif f.icloud %}<br><span class="meta">downloading from iCloud; reload in a minute</span>{% endif %}</td>
+        {% for k in ("archive", "collection", "box", "folder") %}<td data-cell="{{ k }}">{{ f.guess[k] }}</td>{% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <aside class="inbox-panel">
+    <p id="inbox-count"><strong>Nothing selected</strong></p>
+    <div class="inbox-preview"><img id="inbox-preview" alt=""></div>
+    <div class="row">
+      <button type="button" class="outline" id="rotate-left" title="Turn left 90°" aria-label="Turn left">↺</button>
+      <button type="button" class="outline" id="rotate-right" title="Turn right 90°" aria-label="Turn right">↻</button>
+    </div>
+    <form id="inbox-fields" autocomplete="off">
+      {% set labels = {"doc_type": "Type", "page": "Page"} %}
+      {% for f in editable %}
+      <label>{{ labels.get(f, f|capitalize) }}{% if f in ("archive", "collection") %} <span class="meta">required</span>{% endif %}
+        <input name="{{ f }}"{% if f in field_values %} list="values-{{ f }}"{% elif f in ("creator", "recipient") %} list="past-names" title="Several names: separate them with ;"{% endif %}></label>
+      {% endfor %}
+      {% for f, values in field_values.items() %}<datalist id="values-{{ f }}">{% for v, n in values %}<option value="{{ v }}">{% endfor %}</datalist>{% endfor %}
+      <datalist id="past-names">{% for n in past_names %}<option value="{{ n }}">{% endfor %}</datalist>
+    </form>
+    <div class="row">
+      <button type="button" id="import-one" disabled>Import as one item</button>
+      <button type="button" id="import-each" class="secondary" disabled>Import each as an item</button>
+    </div>
+    <p id="inbox-message" class="meta" role="status"></p>
+  </aside>
+</div>
+<script src="/static/inbox.js" defer></script>
+{% endif %}
+{% endblock %}

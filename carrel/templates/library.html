@@ -1,0 +1,251 @@
+{% extends "base.html" %}
+{% block main %}
+{% macro pager() %}{% if total > page_size %}
+<nav class="pager">
+  {% if page > 1 %}<a href="{{ url_for('carrel.library_page', page=page - 1, **query) }}">← Previous</a>{% endif %}
+  <span class="meta">Page {{ page }} of {{ (total + page_size - 1) // page_size }}</span>
+  {% if page * page_size < total %}<a href="{{ url_for('carrel.library_page', page=page + 1, **query) }}">Next →</a>{% endif %}
+</nav>
+{% endif %}{% endmacro %}
+{% macro sort_th(key, label, cls="") %}{% set desc = sort == key %}
+<th class="{{ cls }}"><a class="sort" href="{{ url_for('carrel.library_page', **dict(query, sort=('-' ~ key) if desc else key)) }}">{{ label }}{% if sort == key %} ↑{% elif sort == '-' ~ key %} ↓{% endif %}</a></th>
+{% endmacro %}
+<div class="library-layout">
+<div class="library-main">
+<form class="filters view-head" method="get" action="{{ url_for('carrel.library_page') }}">
+  <h1 class="view-name">{{ view_name }}</h1><span class="count num">{{ "{:,}".format(total) }}<span class="visually-hidden"> items</span></span>
+  <input type="search" name="q" value="{{ filters.q }}" placeholder="Search titles, people, transcriptions, notes (title: for titles only)" aria-label="Search">
+  <details class="dropdown menu"><summary>Filter</summary>
+    <div class="panel">
+      <label class="field"><span>Date</span><span class="years"><input type="number" name="from" value="{{ filters.year_from or '' }}" placeholder="from" min="1800" max="2100" aria-label="From year" onchange="this.form.submit()">–<input type="number" name="to" value="{{ filters.year_to or '' }}" placeholder="to" min="1800" max="2100" aria-label="To year" onchange="this.form.submit()"></span></label>
+      <label class="field"><span>Status</span><select name="status" onchange="this.form.submit()">
+        <option value="">Any</option>
+        {% for s in ["untranscribed", "partial", "unreviewed", "reviewed", "processed", "failed", "not transcribing", "missing files", "untitled", "archived"] %}
+        <option value="{{ s }}" {{ "selected" if filters.status == s }}>{{ s }}</option>
+        {% endfor %}
+      </select></label>
+      <label class="field"><span>Collection</span><select name="collection" onchange="this.form.submit()">
+        <option value="">All</option>
+        {% for c in facets.collections %}<option {{ "selected" if filters.collection == c }}>{{ c }}</option>{% endfor %}
+      </select></label>
+      <label class="field"><span>Type</span><select name="doc_type" onchange="this.form.submit()">
+        <option value="">All</option>
+        {% for t in facets.doc_types %}<option {{ "selected" if filters.doc_type == t }}>{{ t }}</option>{% endfor %}
+      </select></label>
+      <label class="field"><span>Length</span><select name="length" onchange="this.form.submit()">
+        <option value="">Any</option>
+        {% for value, (label, _sql) in lengths.items() %}<option value="{{ value }}" {{ "selected" if filters.length == value }}>{{ label }}</option>{% endfor %}
+      </select></label>
+      <label class="field"><span>Obsidian</span><select name="vault" onchange="this.form.submit()">
+        <option value="">Any</option>
+        {% for value, (label, _sql) in vaults.items() %}<option value="{{ value }}" {{ "selected" if filters.vault == value }}>{{ label }}</option>{% endfor %}
+      </select></label>
+    </div>
+  </details>
+  <details class="dropdown menu"><summary>Display</summary>
+    <div class="panel">
+      <div class="field"><span>View</span><span class="view-toggle" role="group" aria-label="View">
+        <button type="button" class="outline secondary" data-view="list" aria-label="List" title="List"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v1.5H2zm0 4.25h12v1.5H2zm0 4.25h12V13H2z"/></svg></button>
+        <button type="button" class="outline secondary" data-view="grid" aria-label="Grid" title="Grid"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h5v5H2zm7 0h5v5H9zM2 9h5v5H2zm7 0h5v5H9z"/></svg></button>
+      </span></div>
+      <label class="check"><input type="checkbox" data-display="groups"> Group by year</label>
+      <label class="check"><input type="checkbox" data-display="creator"> Creator</label>
+      <label class="check"><input type="checkbox" data-display="collection"> Collection</label>
+      <label class="check"><input type="checkbox" data-display="type"> Type</label>
+      <label class="check"><input type="checkbox" data-display="pages"> Pages</label>
+    </div>
+  </details>
+  <details class="dropdown menu"><summary>Actions</summary>
+    <div class="library-actions panel">
+      {# Actions on whatever the filters show now. #}
+      {% if rows %}<a href="{{ url_for('carrel.review_page', item_id=rows[0].id, **item_query) }}" title="Page image beside its transcription; ⌘/Ctrl+Enter marks reviewed and moves on">Review items</a>{% endif %}
+      <a href="{{ url_for('carrel.export_library', **item_query) }}" title="These {{ total }} items, in this order, as a spreadsheet (Newman's layout)">Export xlsx <span class="meta">{{ "{:,}".format(total) }}</span></a>
+      {% if todo_count and filters.status in ("", "untranscribed") %}<button type="button" class="link" hx-post="{{ url_for('carrel.transcribe_review') }}" hx-target="#review-slot" hx-vals='{"scope": "matching"}'>Transcribe {{ todo_count }} untranscribed…</button>{# the filters form around it supplies the filters #}{% endif %}
+    </div>
+  </details>
+  {% if entity %}<input type="hidden" name="entity" value="{{ entity.id }}">{% endif %}
+  {% if filters.creator %}<input type="hidden" name="creator" value="{{ filters.creator }}">{% endif %}
+  {% if filters.badge %}<input type="hidden" name="badge" value="{{ filters.badge }}">{# from the Transcription page's state bar: exactly the items wearing this badge #}{% endif %}
+  {% for k in ("list", "sort", "recent") if filters[k] %}<input type="hidden" name="{{ k }}" value="{{ filters[k] }}">{% endfor %}
+  <button class="visually-hidden" tabindex="-1">Filter</button>{# Enter in a box still submits #}
+</form>
+{% macro chip(label, value, keys) %}<span class="chip"><i>{{ label }}</i> {{ value }} <a href="{{ url_for('carrel.library_page', **clear(*keys)) }}" aria-label="Clear {{ label|lower }}">×</a></span>{% endmacro %}
+{% if query|reject("in", ["list", "recent", "sort", "q"])|list %}
+<div class="chips">
+  {% if filters.year_from or filters.year_to %}{{ chip("Date", (filters.year_from or "") ~ "–" ~ (filters.year_to or ""), ["from", "to"]) }}{% endif %}
+  {% if filters.status %}{{ chip("Status", filters.status, ["status"]) }}{% endif %}
+  {% if filters.collection %}{{ chip("Collection", filters.collection, ["collection"]) }}{% endif %}
+  {% if filters.doc_type %}{{ chip("Type", filters.doc_type, ["doc_type"]) }}{% endif %}
+  {% if filters.length %}{{ chip("Length", lengths[filters.length][0], ["length"]) }}{% endif %}
+  {% if filters.vault %}{{ chip("Obsidian", vaults[filters.vault][0], ["vault"]) }}{% endif %}
+  {% if entity %}{{ chip("Entity", entity.name, ["entity"]) }}{% endif %}
+  {% if filters.creator %}{{ chip("Creator", filters.creator, ["creator"]) }}{% endif %}
+  {% if filters.badge %}{{ chip("Badge", filters.badge, ["badge"]) }}{% endif %}
+  <a href="{{ url_for('carrel.library_page', **clear_all) }}">Clear all</a>
+</div>
+{% endif %}
+
+<div id="review-slot"></div>
+{{ pager() }}
+
+<form id="bulk" hx-post="{{ url_for('carrel.bulk') }}">
+  <div class="actions bulk-bar" hidden>
+    <strong class="num" id="checked-count"></strong>
+    {% if total > rows|length %}{# Gmail-style: every item the filters match, not just this page #}
+    {% for k, v in item_query.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+    <input type="hidden" name="scope" value="all" id="scope-all" disabled>
+    <button type="button" class="outline secondary" id="select-all" hidden
+      onclick="document.getElementById('scope-all').disabled = false; this.hidden = true;
+               document.getElementById('checked-count').textContent = 'All {{ total }} items'">Select all {{ total }}</button>
+    {% endif %}
+    <button type="button" hx-post="{{ url_for('carrel.transcribe_review') }}" hx-target="#review-slot">Transcribe</button>
+    <button class="outline" name="action" value="processed">Mark processed</button>
+    <button class="outline" name="action" value="send">Send to vault</button>
+    {% if filters.status == "not transcribing" %}<button class="outline" name="action" value="allow-transcribe">Allow transcribing</button>
+    {% else %}<button class="outline" name="action" value="no-transcribe">Don't transcribe</button>{% endif %}
+    <input name="list_name" list="list-names" placeholder="List name…" aria-label="List name" class="list-name">
+    <button class="outline" name="action" value="list">Add to list</button>
+    <button type="button" class="outline secondary bulk-clear" onclick="document.querySelectorAll('#bulk input[type=checkbox]').forEach(c => c.checked = false); document.getElementById('bulk').dispatchEvent(new Event('change'))">Clear</button>
+    <datalist id="list-names">{% for l in lists %}<option value="{{ l.name }}">{% endfor %}</datalist>
+  </div>
+  <svg hidden><symbol id="vault-gem" viewBox="0 0 16 16"><path d="M8 1 13 5.5 11 15H5L3 5.5Z" fill="currentColor"/><path d="M8 1 9.6 8.5 8 15 6.4 8.5Z" fill="#fff" opacity=".3"/><path d="M3 5.5 9.6 8.5 13 5.5" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width=".8"/></symbol></svg>
+  <table class="library">
+    <thead><tr><th class="c-check"><input type="checkbox" aria-label="Select all on this page" onclick="document.querySelectorAll('#bulk input[name=item_id]').forEach(c => c.checked = this.checked)"></th><th class="c-num">#</th><th class="c-status"><span class="visually-hidden">Status</span></th>{{ sort_th("title", "Item", "c-title") }}{{ sort_th("creator", "Creator", "c-creator") }}<th class="c-collection">Collection</th><th class="c-type">Type</th><th class="c-pages">Pages</th>{{ sort_th("date", "Date", "c-date") }}<th class="c-vault"><span class="visually-hidden">Vault</span></th></tr></thead>
+    <tbody>
+    {% set g = namespace(year=none) %}
+    {% for row in rows %}
+      {% if sort in ("date", "-date") %}{% set year = year_group(row.date or "") %}{% if year != g.year %}{% set g.year = year %}
+      <tr class="year-group"><th scope="rowgroup" colspan="10">{{ year }}</th></tr>{% endif %}{% endif %}
+      <tr data-peek="{{ url_for('carrel.item_peek', item_id=row.id, **item_query) }}">
+        <td class="c-check"><input type="checkbox" name="item_id" value="{{ row.id }}" aria-label="Select {{ display_title(row) }}"></td>
+        <td class="c-num">{{ row.id }}</td>
+        <td class="c-status">{% with icon=true %}{% include "_badge.html" %}{% endwith %}</td>
+        <td class="c-title">
+          {% if row.first_page_id %}<a class="thumb" href="{{ url_for('carrel.item_page', item_id=row.id, **item_query) }}" tabindex="-1">
+            <img loading="lazy" alt="" src="{{ url_for('carrel.thumb', page_id=row.first_page_id) }}">
+            {% if row.npages > 1 %}<span class="more" title="{{ row.npages }} pages">+{{ row.npages - 1 }}</span>{% endif %}
+          </a>{% endif %}
+          <a class="title" title="{{ display_title(row) }}" href="{{ url_for('carrel.item_page', item_id=row.id, **item_query) }}">{{ display_title(row) }}</a>
+        </td>
+        <td class="c-creator" title="{{ row.creator or '' }}">{% for name in split_names(row.creator or "") %}<a href="{{ url_for('carrel.library_page', **creator_link(name)) }}">{{ name }}</a>{{ "; " if not loop.last }}{% endfor %}</td>
+        <td class="c-collection" title="{{ row.collection or '' }}">{{ row.collection or "" }}</td>
+        <td class="c-type">{{ row.doc_type or "" }}</td>
+        <td class="c-pages">{{ row.npages }}p</td>
+        <td class="c-date">{{ row.date }}</td>
+        <td class="c-vault vault-cell">{% if row.vault_filename %}<a href="obsidian://open?path={{ (vault_dir / row.vault_filename)|string|urlencode }}" title="In the vault: {{ row.vault_filename }} (open in Obsidian)"><svg viewBox="0 0 16 16" aria-label="In the vault" role="img"><use href="#vault-gem"/></svg></a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</form>
+
+{{ pager() }}
+</div>
+<aside id="peek" class="peek" hidden aria-label="Item details"></aside>
+</div>
+<script>
+  // Clicking a row (not its links or checkbox) opens its details at the right; ↑/↓ move, Esc closes.
+  // List or grid of thumbnails, remembered in this browser.
+  const table = document.querySelector("table.library");
+  function setView(v) {
+    table.classList.toggle("grid", v === "grid");
+    fixSpans();
+    document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === v));
+    try { localStorage.setItem("carrel-library-view", v); } catch {}
+  }
+  try { setView(localStorage.getItem("carrel-library-view") || "list"); } catch { setView("list"); }
+  document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => setView(b.dataset.view)));
+
+  // Display: year groups and columns, remembered in this browser.
+  const shown = {groups: true, creator: true, collection: true, type: true, pages: true};
+  try { Object.assign(shown, JSON.parse(localStorage.getItem("carrel-library-display"))); } catch {}
+  // A year row spans exactly the visible columns: a colspan past them adds phantom columns that eat the title's width.
+  function fixSpans() {
+    const n = [...table.querySelectorAll("thead th")].filter(th => getComputedStyle(th).display !== "none").length;
+    table.querySelectorAll("tr.year-group th").forEach(th => th.colSpan = Math.max(n, 1));
+  }
+  function applyDisplay() {
+    table.classList.toggle("no-groups", !shown.groups);
+    for (const k of ["creator", "collection", "type", "pages"]) table.classList.toggle("hide-" + k, !shown[k]);
+    document.querySelectorAll("[data-display]").forEach(c => c.checked = !!shown[c.dataset.display]);
+    fixSpans();
+  }
+  applyDisplay();
+  document.querySelectorAll("[data-display]").forEach(c => c.addEventListener("change", () => {
+    shown[c.dataset.display] = c.checked;
+    applyDisplay();
+    try { localStorage.setItem("carrel-library-display", JSON.stringify(shown)); } catch {}
+  }));
+
+  // Header menus: opening one closes the others; an outside click or Esc closes any.
+  const menus = [...document.querySelectorAll(".view-head details.menu")];
+  menus.forEach(m => m.addEventListener("toggle", () => m.open && menus.forEach(o => o !== m && (o.open = false))));
+  document.addEventListener("click", e => menus.forEach(m => m.open && !m.contains(e.target) && (m.open = false)));
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || !menus.some(m => m.open)) return;
+    menus.forEach(m => m.open = false);
+    e.stopImmediatePropagation();  // that Esc was for the menu, not the details column
+  });
+
+  const peek = document.getElementById("peek");
+  const rows = [...document.querySelectorAll("table.library tbody tr[data-peek]")];
+  let current = null;
+  const layout = document.querySelector(".library-layout");
+  function show(tr) {
+    if (peek.hidden) delete root.dataset.navManual;  // a new details session
+    current?.classList.remove("peeked");
+    current = tr;
+    tr.classList.add("peeked");
+    tr.scrollIntoView({block: "nearest"});
+    htmx.ajax("GET", tr.dataset.peek, {target: peek, swap: "innerHTML"}).then(() => { peek.hidden = false; layout.classList.add("peeking"); makeRoom(); fixSpans(); });
+  }
+  // On a narrow window the sidebar gives way to the details column; closing restores it only if we hid it
+  // and the user hasn't pressed [ since (toggleNav sets navManual). Not saved.
+  const root = document.documentElement;
+  function makeRoom() {
+    if (innerWidth >= 1280 || root.classList.contains("nav-hidden") || root.dataset.navManual) return;
+    root.classList.add("nav-hidden"); root.dataset.navAuto = "1";
+  }
+  function close() {
+    if (root.dataset.navAuto && !root.dataset.navManual) root.classList.remove("nav-hidden");
+    delete root.dataset.navAuto; delete root.dataset.navManual;
+    peek.hidden = true; layout.classList.remove("peeking"); fixSpans(); current?.classList.remove("peeked"); current = null; }
+  document.querySelector("table.library tbody").addEventListener("click", e => {
+    const tr = e.target.closest("tr[data-peek]");
+    const control = e.target.closest("a, input, button, label, summary");
+    if (!tr || control && !(table.classList.contains("grid") && control.matches("a.thumb"))) return;
+    e.preventDefault();  // in the grid, the thumbnail opens the details too; double-click opens the item
+    tr === current && !peek.hidden ? close() : show(tr);
+  });
+  document.querySelector("table.library tbody").addEventListener("dblclick", e => {
+    const tr = e.target.closest("tr[data-peek]");
+    if (tr && !e.target.closest("input")) location = tr.querySelector("a.title").href;
+  });
+  peek.addEventListener("click", e => { if (e.target.closest(".peek-close")) close(); });
+  document.addEventListener("keydown", e => {
+    if (!current || peek.hidden || e.metaKey || e.ctrlKey || e.altKey || e.target.closest("input, select, textarea")) return;
+    if (e.key === "Escape") return close();
+    // In the grid ←/→ step one tile and ↑/↓ a whole line of them.
+    const grid = table.classList.contains("grid");
+    const across = grid ? rows.filter(r => r.offsetTop === rows[0].offsetTop).length : 1;
+    const step = {ArrowDown: across, ArrowUp: -across, ...(grid && {ArrowRight: 1, ArrowLeft: -1})}[e.key];
+    const next = step && rows[rows.indexOf(current) + step];
+    if (next) { e.preventDefault(); show(next); }
+  });
+</script>
+<script>
+  // The bulk actions float at the bottom only while some rows are checked.
+  document.getElementById("bulk").addEventListener("change", () => {
+    const boxes = document.querySelectorAll("#bulk input[name=item_id]");
+    const n = document.querySelectorAll("#bulk input[name=item_id]:checked").length;
+    document.querySelector(".bulk-bar").hidden = !n;
+    document.getElementById("checked-count").textContent = `${n} selected`;
+    // Any change to the checkboxes drops "all matching"; the offer shows again while the whole page is checked.
+    const all = document.getElementById("scope-all");
+    if (all) {
+      all.disabled = true;
+      document.getElementById("select-all").hidden = n !== boxes.length;
+    }
+  });
+</script>
+{% endblock %}

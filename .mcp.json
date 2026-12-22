@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "carrel": {
+      "command": "uv",
+      "args": ["run", "--directory", "${CARREL_DIR:-.}", "--env-file", ".env", "--extra", "mcp", "carrel", "mcp"]
+    }
+  }
+}

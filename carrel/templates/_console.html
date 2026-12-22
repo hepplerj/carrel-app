@@ -1,0 +1,2 @@
+{% for at, level, item_id, text in lines|reverse %}<span class="line lvl-{{ level }}"><span class="meta">{{ at }}</span> <span class="lvl-{{ level }}">{{ level }}</span> {% if item_id %}<a href="/items/{{ item_id }}">#{{ item_id }}</a> {% endif %}{{ text }}
+</span>{% else %}<span class="meta">Nothing yet. Pages, finished items and failures show here as the queue runs (since Carrel started).</span>{% endfor %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Analytics · Carrel{% endblock %}
+{% block main %}
+<h1>Analytics</h1>
+<p class="meta">Views over the whole catalog. Each one can export its data (CSV, and more where it fits) for Gephi, R, Python or a web project.</p>
+<ul class="analysis-index">
+  <li><a href="{{ url_for('carrel.network_page') }}"><strong>Correspondence network</strong></a>
+    <span class="meta">Who wrote to whom: letters, memos and telegrams with a sender and recipient, by year range. Exports CSV, GEXF and JSON.</span></li>
+  <li><a href="{{ url_for('carrel.comentions_page') }}"><strong>People mentioned together</strong></a>
+    <span class="meta">Who appears in the same documents (any type, as author, recipient or a name in the text), with a focus view for one person. Exports CSV, GEXF and JSON.</span></li>
+  <li><a href="{{ url_for('carrel.org_comentions_page') }}"><strong>People mentioned with organizations</strong></a>
+    <span class="meta">Which people appear in the same documents as which organizations, with a focus view for one person or organization. Exports CSV, GEXF and JSON.</span></li>
+  <li><a href="{{ url_for('carrel.places_page') }}"><strong>Places</strong></a>
+    <span class="meta">Where the sources are about: places named in them, on a map of the US, by year range. Fill in coordinates with <code>just places-apply</code>.</span></li>
+  <li><a href="{{ url_for('carrel.terms_page') }}"><strong>Terms over time</strong></a>
+    <span class="meta">How often words or phrases appear in transcriptions, per year, normalized by how much from that year is transcribed. Exports CSV.</span></li>
+  <li><a href="{{ url_for('carrel.topics_page') }}"><strong>Topics</strong></a> <span class="badge">prototype</span>
+    <span class="meta">Nested topic models after Jo Guldi: broad themes with finer topics under them, each with top words, share, trend over time and top documents. Fit with <code>just topics</code>. Exports JSON.</span></li>
+</ul>
+<p class="meta">Clean up name variants on the <a href="{{ url_for('carrel.duplicates_page') }}">Duplicates</a> page first: the network treats every spelling of a name as a different person.</p>
+{% endblock %}

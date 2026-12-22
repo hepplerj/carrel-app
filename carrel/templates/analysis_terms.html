@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Terms over time · Carrel{% endblock %}
+{% block main %}
+<h1>Terms over time</h1>
+<form class="filters" method="get" action="{{ url_for('carrel.terms_page') }}">
+  <input type="search" name="terms" value="{{ terms|join(', ') }}" placeholder="Sagebrush Rebellion, grazing fees, wise use" aria-label="Terms (comma-separated)" class="terms">
+  <label class="inline-field">From <input type="number" name="from" value="{{ start }}" min="{{ lo }}" max="{{ hi }}"></label>
+  <label class="inline-field">to <input type="number" name="to" value="{{ end }}" min="{{ lo }}" max="{{ hi }}"></label>
+  <button>Chart</button>
+  {% if terms %}<a href="{{ url_for('carrel.terms_export', **query) }}">CSV</a>{% endif %}
+</form>
+{% if terms_result %}
+<p class="meta">Transcribed documents mentioning each phrase, per 100 transcribed documents from that year, {{ start }}–{{ end }}.
+  The grey bars (right axis) show how many documents were transcribed each year; years with fewer than 5 are left as gaps, since one document there swings the line to 0 or 100.
+  Counts reflect what survives in these collections and what's transcribed so far.</p>
+<div id="terms-chart"></div>
+<section id="term-context" aria-live="polite"><p class="meta">Click a point on a line to read that term in context for that year.</p></section>
+{% for s in terms_result.series %}
+<details class="term-docs"><summary>{{ s.term }}: {{ s.total }} document{{ "s" if s.total != 1 }}</summary>
+  <ul>{% for d in s.documents[:200] %}<li><a href="{{ url_for('carrel.item_page', item_id=d.id) }}">{{ display_title(d) }}</a> <span class="meta">{{ d.date }}</span></li>{% endfor %}</ul>
+  {% if s.total > 200 %}<p class="meta">First 200 shown; the CSV has the yearly counts.</p>{% endif %}
+</details>
+{% endfor %}
+{% else %}
+<p class="meta">Type one or more words or phrases, separated by commas (up to 6), and choose Chart. Each is matched as an exact phrase in the transcriptions.</p>
+{% endif %}
+
+{% if terms_result %}
+<script src="{{ url_for('static', filename='d3.min.js') }}"></script>
+<script src="{{ url_for('static', filename='plot.umd.min.js') }}"></script>
+<script>
+  (() => {
+    const result = {{ terms_result|tojson }}, MIN_DOCS = 5;
+    const docs = Object.fromEntries(result.base.map(b => [b.year, b.documents]));
+    const points = result.series.flatMap(s => s.years.map(v => ({
+      term: `${s.term} (${s.total})`, year: new Date(Date.UTC(+v.year, 0, 1)), count: v.count,
+      per100: docs[v.year] >= MIN_DOCS ? v.per100 : NaN, transcribed: docs[v.year]})));
+    const bars = result.base.map(b => ({year: new Date(Date.UTC(+b.year, 0, 1)), documents: b.documents}));
+    const top = Math.max(1, ...points.filter(p => !isNaN(p.per100)).map(p => p.per100));
+    const scaleBars = top / Math.max(1, ...bars.map(b => b.documents)) * 0.35;  // bars use the lower third
+    const el = document.getElementById("terms-chart");
+    const chart = Plot.plot({
+      width: el.clientWidth, height: 360, marginRight: 40,
+      x: {type: "utc", label: null}, y: {domain: [0, top * 1.05]},
+      color: {legend: true, scheme: "observable10"},
+      marks: [
+        Plot.rectY(bars, {x: "year", interval: "year", y: d => d.documents * scaleBars, fill: "currentColor", fillOpacity: 0.12,
+                          title: d => `${d.year.getUTCFullYear()}: ${d.documents} transcribed`}),
+        Plot.gridY({strokeOpacity: 0.08}),
+        Plot.axisY({anchor: "left", label: "per 100 transcribed documents"}),
+        Plot.axisY(d3.ticks(0, top / scaleBars * 0.35, 3).map(t => t * scaleBars), {anchor: "right", label: "transcribed",
+                   tickFormat: t => Math.round(t / scaleBars), labelOffset: 34}),
+        Plot.line(points, {x: "year", y: "per100", stroke: "term", strokeWidth: 2}),
+        Plot.dot(points.filter(p => p.count && !isNaN(p.per100)), {x: "year", y: "per100", fill: "term", r: 2.5}),
+        Plot.tip(points.filter(p => !isNaN(p.per100)), Plot.pointerX({x: "year", y: "per100", stroke: "term",
+          title: p => `${p.term}\n${p.year.getUTCFullYear()}: ${p.count} of ${p.transcribed} documents (${p.per100} per 100)`})),
+        Plot.ruleY([0]),
+      ],
+    });
+    el.append(chart);
+    // A click reads the point the tip is on (the nearest year on the nearest line) and lists its uses.
+    const terms = Object.fromEntries(result.series.map(s => [`${s.term} (${s.total})`, s.term]));
+    chart.style.cursor = "pointer";
+    chart.addEventListener("click", () => {
+      const p = chart.value;
+      if (!p || !p.count) return;
+      const box = document.getElementById("term-context");
+      fetch(`{{ url_for('carrel.term_context_fragment') }}?term=${encodeURIComponent(terms[p.term])}&year=${p.year.getUTCFullYear()}`)
+        .then(r => r.text()).then(html => { box.innerHTML = html; box.scrollIntoView({behavior: "smooth", block: "start"}); });
+    });
+  })();
+</script>
+{% endif %}
+{% endblock %}
