@@ -82,6 +82,51 @@ A page Gemini refuses (its recitation filter, mostly published text) becomes a v
 `[not transcribed: …]` line and the item shows as **partial**; the item fails only when every
 page is refused.
 
+## Docker
+
+Carrel also runs in a container, on a Mac or on Linux, without uv or Python installed. On a Mac, running it
+directly (above) does more. A container has no Apple Vision, so new scans aren't read for search; no Finder
+folder picker, so paste the folder's path in the Inbox; and no way to ask iCloud for a file, so keep your scans
+downloaded.
+
+Add your folders to `.env`, beside the API keys, as full paths without quotes. The scans are mounted read-only.
+
+```bash
+CARREL_SCANS=/Users/you/Pictures/Archives
+CARREL_VAULT=/Users/you/Obsidian/Research/Sources
+CARREL_BACKUPS=/Users/you/Documents/Carrel backups
+TZ=America/Chicago
+# Optional: your analysis notes (read-only), the vault notes' project tag, and another port
+CARREL_NOTES=/Users/you/Obsidian/Research/Analysis
+CARREL_PROJECT=dissertation
+CARREL_PORT=5055
+```
+
+These take the place of `config.toml`. The three folders must exist. On Linux, if `id -u` isn't 1000, add it as
+`CARREL_UID`, so Carrel can write to your folders.
+
+```bash
+just docker                                      # build and start; run it again after an update
+docker compose logs -f                           # what it is doing
+docker compose exec carrel carrel status         # any carrel command, inside
+docker compose down                              # stop; the data stays
+```
+
+The database lives in a Docker volume, and `docker compose down -v` deletes it. The newest backup is copied to
+`CARREL_BACKUPS` once a day.
+
+To bring in a database you already have, stop Carrel, run `just backup`, and before the first `just docker`:
+
+```bash
+docker compose build
+docker compose run --rm -v "$PWD/data/backups:/from:ro" carrel cp /from/carrel-<date>.db /data/carrel.db
+```
+
+From then on use one or the other: the two databases don't sync. Don't replace the volume with your `data/`
+folder. SQLite can't safely share a live database between macOS and Docker's Linux, and the MCP server opens it
+too. For the same reason, an agent reaches the container's database through the container:
+`docker compose exec -T carrel carrel mcp`.
+
 ## Everyday commands
 
 With [just](https://github.com/casey/just) (`just` lists them all):

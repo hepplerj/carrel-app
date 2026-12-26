@@ -20,6 +20,10 @@ serve:
     if [ -f "{{env_file}}" ]; then uv run --env-file "{{env_file}}" carrel serve; \
     else echo "No env file at {{env_file}}; transcription will pause until GEMINI_API_KEY is set."; uv run carrel serve; fi
 
+# Build and start Carrel in Docker, in the background (set its folders in .env first; see the README)
+docker:
+    CARREL_VERSION="$(git rev-parse --short HEAD)" docker compose up --build --detach
+
 # Open Carrel in the browser (start it first with `just serve`)
 open:
     open "http://127.0.0.1:$(uv run -q python -c 'from carrel import config; print(config.load().port)')"

@@ -100,7 +100,10 @@ def retry(conn, job_id, model: str | None = None) -> None:
 
 @functools.cache
 def pipeline_version() -> str:
-    """The Carrel commit that does the transcribing (the prompts and pipeline live in carrel/gemini.py)."""
+    """The Carrel commit that does the transcribing (the prompts and pipeline live in carrel/gemini.py).
+    A Docker image has no git checkout, so it carries the commit it was built from in CARREL_VERSION."""
+    if version := os.environ.get("CARREL_VERSION"):
+        return version
     source = Path(gemini.__file__).resolve().parent
     try:
         return subprocess.run(

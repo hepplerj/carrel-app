@@ -1,0 +1,44 @@
+# Carrel in Docker: see the README's Docker section. Set the CARREL_ folders in .env first.
+services:
+  carrel:
+    image: carrel
+    build:
+      context: .
+      args:
+        CARREL_VERSION: ${CARREL_VERSION:-unknown}
+        CARREL_UID: ${CARREL_UID:-1000}
+    init: true
+    restart: unless-stopped
+    env_file:
+      - path: .env  # the API keys
+        required: false
+    environment:
+      HOME: ${HOME}  # so vault notes keep scans' paths as "~/…", as they do outside Docker
+      TZ: ${TZ:-UTC}  # Carrel's dates and daily backups go by local time
+    # Carrel has no login: keep 127.0.0.1 here, or anyone on the network can use it and your API keys.
+    ports:
+      - "127.0.0.1:${CARREL_PORT:-5055}:${CARREL_PORT:-5055}"
+    # Your folders have the same paths inside as outside, because the database and the vault's notes keep full paths.
+    volumes:
+      - data:/data  # a volume, not a folder: SQLite can't share a live database between macOS and Docker's Linux
+      - ${CARREL_SCANS:?set it in .env to the full path of the folder your scans are in}:${CARREL_SCANS}:ro
+      - ${CARREL_VAULT:?set it in .env to the full path of the vault folder for source notes}:${CARREL_VAULT}
+      - ${CARREL_BACKUPS:?set it in .env to the full path of a folder for daily backups}:${CARREL_BACKUPS}
+      - ${CARREL_NOTES:-notes}:${CARREL_NOTES:-/data/notes}:ro
+    configs:
+      - source: settings
+        target: /data/config.toml
+
+configs:
+  settings:
+    content: |
+      photo_roots = ["${CARREL_SCANS}"]
+      vault_dir = "${CARREL_VAULT}"
+      offsite_dir = "${CARREL_BACKUPS}"
+      notes_dir = "${CARREL_NOTES:-/data/notes}"
+      project = "${CARREL_PROJECT:-}"
+      port = ${CARREL_PORT:-5055}
+
+volumes:
+  data:
+  notes:  # stays empty; used when CARREL_NOTES isn't set

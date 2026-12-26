@@ -11,6 +11,8 @@ user, on 127.0.0.1. Setup and settings are in [README.md](README.md).
   no API keys, so it can't transcribe or spend money). `just scratch-reset` deletes the copy.
 - `just try`, `just leads` and transcription cost money. Don't run them unasked.
 - Commands with an `-apply` twin (`newspapers`, `obsidian`, `places`, `ocr`, `producer`) are dry runs without it.
+- `just docker` builds and runs the container (`Dockerfile`, `compose.yaml`; README, Docker). Its database stays in
+  a volume, never a folder shared with macOS, and its port stays published to 127.0.0.1 only: there is no login.
 - Restart the server after editing Python or a template: both are read once.
 
 ## Where things live
