@@ -107,3 +107,8 @@ def test_offloaded_file_that_fails_to_read_says_icloud_and_asks_for_it(conn, cli
 def test_dataless_reads_the_flag(tmp_path):
     assert files.dataless(make_image(tmp_path / "local.png")) is False
     assert files.dataless(tmp_path / "nope.png") is False
+
+
+def test_dataless_is_false_where_files_have_no_flags(monkeypatch):
+    monkeypatch.setattr(files.os, "stat", lambda path: object())  # Linux: no st_flags
+    assert files.dataless("scan.png") is False

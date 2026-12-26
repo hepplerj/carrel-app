@@ -1,0 +1,13 @@
+# Only what the image needs; everything else (.env, data/, notes, spreadsheets) stays out.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md
+!carrel
+!.claude
+.claude/*
+!.claude/skills
+**/__pycache__
+**/.DS_Store

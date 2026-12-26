@@ -106,6 +106,11 @@ def test_provenance_per_run(conn):
     assert job_row(conn, second)["cost"] == pytest.approx(0.003)
 
 
+def test_pipeline_version_is_the_commit_a_docker_image_carries(monkeypatch):
+    monkeypatch.setenv("CARREL_VERSION", "abc1234")
+    assert jobs.pipeline_version.__wrapped__() == "abc1234"
+
+
 def test_failure_is_recorded_and_nothing_written(conn):
     item_id = queued_item(conn)
     worker = jobs.Worker(None, lambda model: StubProcessor(error=RuntimeError("page 1: RECITATION")))

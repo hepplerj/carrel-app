@@ -36,7 +36,7 @@ def dataless(path) -> bool:
     """True when iCloud has offloaded the file. Newer macOS leaves the file in place with no data rather than a
     .name.icloud placeholder, so `status` calls it "ok": reading it downloads it, and that can fail."""
     try:
-        return bool(os.stat(path).st_flags & SF_DATALESS)
+        return bool(getattr(os.stat(path), "st_flags", 0) & SF_DATALESS)  # Linux has no st_flags
     except OSError:
         return False
 

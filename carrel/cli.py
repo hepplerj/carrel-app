@@ -20,7 +20,9 @@ from carrel import cer, config, db, files, importer, jobs, library, newspapers, 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="carrel", description="Local workbench for primary sources")
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("serve", help="run the web app on 127.0.0.1")
+    srv = sub.add_parser("serve", help="run the web app on 127.0.0.1")
+    srv.add_argument("--host", default="127.0.0.1",
+                     help="address to listen on; only for a container, whose port is published to 127.0.0.1")
     imp = sub.add_parser("import", help="import a Tropy JSON-LD export")
     imp.add_argument("export", type=Path)
     news = sub.add_parser("newspapers", help="import Newspapers.com downloads by file name (dry run unless --apply)")
@@ -323,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
         relinked, still = importer.relink_all(conn, cfg.photo_roots)
         print(f"Re-linked {relinked} files; {still} still missing.")
     else:
-        serve(cfg, conn)
+        serve(cfg, conn, args.host)
     return 0
 
 
@@ -426,7 +428,7 @@ def print_status(cfg: config.Config, conn) -> None:
         print(f"{key}: {'set' if os.environ.get(key) else 'not set'}")
 
 
-def serve(cfg: config.Config, conn) -> None:
+def serve(cfg: config.Config, conn, host: str = "127.0.0.1") -> None:
     warn_unreadable_roots(cfg)
     db.backup(conn, cfg.backup_dir)
     copy_offsite(cfg)
@@ -442,7 +444,7 @@ def serve(cfg: config.Config, conn) -> None:
     threading.Thread(target=_daily_backups, args=(cfg, worker.stopping), daemon=True,
                      name="carrel-backups").start()
     print(f"Carrel: http://127.0.0.1:{cfg.port}  ({requeued} interrupted jobs requeued)")
-    web.create_app(cfg, worker).run(host="127.0.0.1", port=cfg.port, threaded=True,
+    web.create_app(cfg, worker).run(host=host, port=cfg.port, threaded=True,
                                      load_dotenv=False)  # `uv run --env-file .env` loads it
 
 
